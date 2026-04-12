@@ -2,7 +2,7 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { Play, Pause, SkipForward, Loader2, CheckCircle2, XCircle, AlertCircle } from "lucide-react";
-import { getSurahs, getRandomAyahAudio, RECITERS, getRandomInt, getRandomItems, type Surah, type AyahResponse } from "@/lib/quran-api";
+import { getSurahs, getRandomAyahAudio, proxiedAudioUrl, RECITERS, getRandomInt, getRandomItems, type Surah, type AyahResponse } from "@/lib/quran-api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useCreateScore } from "@workspace/api-client-react";
@@ -141,9 +141,9 @@ export default function PlayGame() {
         });
         setLoading(false);
 
-        // Set audio src and attempt autoplay
+        // Set audio src via proxy and attempt autoplay
         if (audioRef.current) {
-          audioRef.current.src = ayahData.audio;
+          audioRef.current.src = proxiedAudioUrl(ayahData.audio);
           audioRef.current.load();
           const playPromise = audioRef.current.play();
           if (playPromise) {

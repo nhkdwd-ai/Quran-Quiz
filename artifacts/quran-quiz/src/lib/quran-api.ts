@@ -61,6 +61,14 @@ export async function getRandomAyahAudio(
   return data.data;
 }
 
+/**
+ * Wraps an external audio URL through our backend proxy so it works
+ * on deployed HTTPS sites without CORS / COEP / mixed-content issues.
+ */
+export function proxiedAudioUrl(externalUrl: string): string {
+  return `/api/audio/proxy?url=${encodeURIComponent(externalUrl)}`;
+}
+
 export function getRandomInt(min: number, max: number) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
