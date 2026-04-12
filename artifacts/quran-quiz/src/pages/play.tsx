@@ -59,6 +59,18 @@ export default function PlayGame() {
     surahsRef.current = surahs;
   }, [surahs]);
 
+  // Whenever currentQuestion changes, set audio src and attempt autoplay.
+  // This runs AFTER React has rendered the <audio> element, so audioRef is always valid.
+  useEffect(() => {
+    if (!currentQuestion || !audioRef.current) return;
+    const audio = audioRef.current;
+    audio.src = proxiedAudioUrl(currentQuestion.ayah.audio);
+    audio.load();
+    audio.play().catch(() => {
+      // Autoplay blocked by browser — user can click the play button
+    });
+  }, [currentQuestion]);
+
   const generateQuestion = useCallback(async (surahsList: Surah[]) => {
     setLoading(true);
     setSelectedOption(null);
@@ -140,18 +152,7 @@ export default function PlayGame() {
           reciterName: targetReciter.name,
         });
         setLoading(false);
-
-        // Set audio src via proxy and attempt autoplay
-        if (audioRef.current) {
-          audioRef.current.src = proxiedAudioUrl(ayahData.audio);
-          audioRef.current.load();
-          const playPromise = audioRef.current.play();
-          if (playPromise) {
-            playPromise.catch(() => {
-              // Autoplay blocked by browser — user must click play
-            });
-          }
-        }
+        // Audio setup is handled by the useEffect watching currentQuestion
         return;
       } catch {
         attempts++;
