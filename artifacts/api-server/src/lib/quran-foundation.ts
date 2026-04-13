@@ -45,9 +45,4 @@ export const QF_USER_API_URL =
 
 // Scopes needed for the user features we use
 // offline_access = refresh tokens, streak/reading_session/activity_day for progress tracking
-export const QF_SCOPES = [
-  "openid",
-  "offline_access",
-  "profile",
-  "email",
-].join(" ");
+export const QF_SCOPES = "openid profile email";
