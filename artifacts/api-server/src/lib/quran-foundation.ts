@@ -50,8 +50,4 @@ export const QF_SCOPES = [
   "offline_access",
   "profile",
   "email",
-  "user",
-  "reading_session",
-  "streak",
-  "activity_day",
 ].join(" ");
