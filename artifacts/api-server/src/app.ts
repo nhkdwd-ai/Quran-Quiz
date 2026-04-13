@@ -37,7 +37,6 @@ app.use(
   session({
     store: new PgSession({
       conString: process.env["DATABASE_URL"],
-      createTableIfMissing: true,
     }),
     secret: process.env["SESSION_SECRET"] ?? "quranquiz-dev-secret",
     resave: false,
