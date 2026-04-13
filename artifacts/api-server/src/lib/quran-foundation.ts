@@ -27,11 +27,21 @@ export function hasQFCredentials(): boolean {
 }
 
 // ── OAuth2 / User API config ─────────────────────────────────────────────────
-export const QF_AUTH_URL = "https://oauth2.quran.foundation/oauth2/auth";
-export const QF_TOKEN_URL = "https://oauth2.quran.foundation/oauth2/token";
-export const QF_USERINFO_URL = "https://oauth2.quran.foundation/userinfo";
+// Set QURAN_ENV=prelive to use pre-live environment, defaults to production
+const IS_PRELIVE = process.env["QURAN_ENV"] === "prelive";
+
+export const QF_AUTH_URL = IS_PRELIVE
+  ? "https://prelive-oauth2.quran.foundation/oauth2/auth"
+  : "https://oauth2.quran.foundation/oauth2/auth";
+export const QF_TOKEN_URL = IS_PRELIVE
+  ? "https://prelive-oauth2.quran.foundation/oauth2/token"
+  : "https://oauth2.quran.foundation/oauth2/token";
+export const QF_USERINFO_URL = IS_PRELIVE
+  ? "https://prelive-oauth2.quran.foundation/userinfo"
+  : "https://oauth2.quran.foundation/userinfo";
 export const QF_USER_API_URL =
-  process.env["QURAN_USER_API_URL"] ?? "https://apis.quran.foundation";
+  process.env["QURAN_USER_API_URL"] ??
+  (IS_PRELIVE ? "https://apis-prelive.quran.foundation" : "https://apis.quran.foundation");
 
 // Scopes needed for the user features we use
 // offline_access = refresh tokens, streak/reading_session/activity_day for progress tracking
