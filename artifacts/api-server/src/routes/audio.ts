@@ -18,8 +18,15 @@ router.get("/audio/proxy", async (req, res): Promise<void> => {
     return;
   }
 
-  // Only allow proxying from the Al-Quran Cloud CDN
-  const allowedHosts = ["cdn.islamic.network", "api.alquran.cloud"];
+  // Allow proxying from Al-Quran Cloud CDN and Quran Foundation CDN
+  const allowedHosts = [
+    "cdn.islamic.network",
+    "api.alquran.cloud",
+    "audio.qurancdn.com",
+    "verses.quran.com",
+    "download.quranicaudio.com",
+    "audio.quran.com",
+  ];
   if (!allowedHosts.includes(targetUrl.hostname)) {
     res.status(403).json({ error: "URL not allowed" });
     return;

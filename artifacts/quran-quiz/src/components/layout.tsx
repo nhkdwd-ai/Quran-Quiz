@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { Moon, Sun, BookOpen, Trophy, BarChart2 } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
+import UserBadge from "@/components/UserBadge";
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
@@ -40,6 +41,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
             <div className="w-px h-6 bg-border mx-1 sm:mx-2"></div>
 
+            <UserBadge />
+
             {mounted && (
               <Button
                 variant="ghost"
@@ -63,9 +66,20 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       </main>
 
       <footer className="border-t py-6 md:py-0">
-        <div className="container mx-auto max-w-5xl flex flex-col items-center justify-center gap-4 md:h-16 md:flex-row px-4">
+        <div className="container mx-auto max-w-5xl flex flex-col items-center justify-center gap-2 md:h-16 md:flex-row md:justify-between px-4">
           <p className="text-sm leading-loose text-muted-foreground text-center md:text-left">
             Built for Quran students and enthusiasts.
+          </p>
+          <p className="text-xs text-muted-foreground/70 text-center">
+            Powered by{" "}
+            <a
+              href="https://quran.foundation"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-4 hover:text-muted-foreground transition-colors"
+            >
+              Quran Foundation API
+            </a>
           </p>
         </div>
       </footer>

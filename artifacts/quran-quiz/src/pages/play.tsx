@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { Play, Pause, SkipForward, Loader2, CheckCircle2, XCircle, AlertCircle } from "lucide-react";
 import { getSurahs, getRandomAyahAudio, proxiedAudioUrl, RECITERS, getRandomInt, getRandomItems, type Surah, type AyahResponse } from "@/lib/quran-api";
+import { recordReadingSession, recordActivityDay } from "@/hooks/useQFUser";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useCreateScore } from "@workspace/api-client-react";
@@ -53,6 +54,8 @@ export default function PlayGame() {
   const createScore = useCreateScore();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const surahsRef = useRef<Surah[]>([]);
+  const gameStartTimeRef = useRef<number>(Date.now());
+  const playedVersesRef = useRef<Array<{ surah: number; ayah: number }>>([]);
 
   // Keep surahsRef in sync
   useEffect(() => {
@@ -194,6 +197,12 @@ export default function PlayGame() {
     if (audioRef.current) {
       audioRef.current.pause();
     }
+
+    // Record this verse as a reading session (fire-and-forget)
+    const ayahNum = currentQuestion.ayah.number;
+    const surahNum = currentQuestion.ayah.surah.number;
+    playedVersesRef.current.push({ surah: surahNum, ayah: ayahNum });
+    recordReadingSession(surahNum, ayahNum);
   };
 
   const handleNext = async () => {
@@ -202,6 +211,15 @@ export default function PlayGame() {
       setQuestionNumber(nextNum);
       await generateQuestion(surahsRef.current);
     } else {
+      // Game over — record activity day with total seconds played
+      const seconds = Math.round((Date.now() - gameStartTimeRef.current) / 1000);
+      const verses = playedVersesRef.current;
+      if (verses.length > 0) {
+        const ranges = verses
+          .map(v => `${v.surah}:${v.ayah}-${v.surah}:${v.ayah}`)
+          .join(",");
+        recordActivityDay(Math.max(seconds, 60), ranges);
+      }
       setIsGameOver(true);
     }
   };

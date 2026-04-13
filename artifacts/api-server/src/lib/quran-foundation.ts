@@ -1,0 +1,44 @@
+import { QuranClient, Language } from "@quranjs/api";
+
+/**
+ * Quran Foundation Content API client.
+ * Requires QURAN_CLIENT_ID and QURAN_CLIENT_SECRET environment variables.
+ * Falls back gracefully when credentials are not set.
+ */
+
+let _client: QuranClient | null = null;
+
+export function getQFClient(): QuranClient | null {
+  const clientId = process.env["QURAN_CLIENT_ID"];
+  const clientSecret = process.env["QURAN_CLIENT_SECRET"];
+  if (!clientId || !clientSecret) return null;
+  if (!_client) {
+    _client = new QuranClient({
+      clientId,
+      clientSecret,
+      defaults: { language: Language.ENGLISH },
+    });
+  }
+  return _client;
+}
+
+export function hasQFCredentials(): boolean {
+  return !!(process.env["QURAN_CLIENT_ID"] && process.env["QURAN_CLIENT_SECRET"]);
+}
+
+// ── OAuth2 / User API config ─────────────────────────────────────────────────
+export const QF_AUTH_URL = "https://auth.quran.foundation/oauth2/auth";
+export const QF_TOKEN_URL = "https://auth.quran.foundation/oauth2/token";
+export const QF_USERINFO_URL = "https://auth.quran.foundation/userinfo";
+export const QF_USER_API_URL =
+  process.env["QURAN_USER_API_URL"] ?? "https://user.qurancdn.com";
+
+// Scopes needed for the user features we use
+export const QF_SCOPES = [
+  "openid",
+  "profile",
+  "email",
+  "reading_session.create",
+  "activity_day.create",
+  "streak.read",
+].join(" ");
