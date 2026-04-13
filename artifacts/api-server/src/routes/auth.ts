@@ -115,7 +115,16 @@ router.get("/auth/callback", async (req, res): Promise<void> => {
     delete (req.session as any).oauthCodeVerifier;
     delete (req.session as any).oauthState;
 
-    res.redirect("/?auth_success=1");
+    // Explicitly save session before redirecting — express-session may not
+    // flush writes in time when a redirect immediately follows.
+    req.session.save((saveErr) => {
+      if (saveErr) {
+        logger.error({ saveErr }, "Session save failed after OAuth2 callback");
+        res.redirect("/?auth_error=session_save_failed");
+        return;
+      }
+      res.redirect("/?auth_success=1");
+    });
   } catch (err) {
     logger.error({ err }, "OAuth2 callback error");
     res.redirect("/?auth_error=unexpected");
