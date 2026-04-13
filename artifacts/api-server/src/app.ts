@@ -8,6 +8,10 @@ import { logger } from "./lib/logger";
 
 const app: Express = express();
 
+// Replit (and most cloud platforms) terminate TLS at the proxy layer.
+// This tells Express to trust the X-Forwarded-* headers from the proxy.
+app.set("trust proxy", 1);
+
 app.use(
   pinoHttp({
     logger,
@@ -45,7 +49,7 @@ app.use(
       httpOnly: true,
       secure: process.env["NODE_ENV"] === "production",
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-      sameSite: process.env["NODE_ENV"] === "production" ? "none" : "lax",
+      sameSite: "lax",
     },
   })
 );
