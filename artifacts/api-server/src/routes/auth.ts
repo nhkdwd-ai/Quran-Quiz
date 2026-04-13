@@ -44,7 +44,17 @@ router.get("/auth/login", (req, res): void => {
     code_challenge_method: "S256",
   });
 
-  res.redirect(`${QF_AUTH_URL}?${params.toString()}`);
+  const authUrl = `${QF_AUTH_URL}?${params.toString()}`;
+
+  // Save session before redirecting so PKCE state is persisted
+  req.session.save((err) => {
+    if (err) {
+      logger.error({ err }, "Session save failed before OAuth2 redirect");
+      res.status(500).json({ error: "Session error" });
+      return;
+    }
+    res.redirect(authUrl);
+  });
 });
 
 /** OAuth2 callback — exchange code for tokens */
