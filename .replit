@@ -38,3 +38,4 @@ externalPort = 3000
 
 [userenv.shared]
 APP_BASE_URL = "https://quran-quiz--nhkdwd.replit.app"
+QURAN_ENV = "prelive"
