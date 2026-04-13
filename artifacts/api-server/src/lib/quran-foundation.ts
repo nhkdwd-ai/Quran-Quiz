@@ -27,18 +27,21 @@ export function hasQFCredentials(): boolean {
 }
 
 // ── OAuth2 / User API config ─────────────────────────────────────────────────
-export const QF_AUTH_URL = "https://auth.quran.foundation/oauth2/auth";
-export const QF_TOKEN_URL = "https://auth.quran.foundation/oauth2/token";
-export const QF_USERINFO_URL = "https://auth.quran.foundation/userinfo";
+export const QF_AUTH_URL = "https://oauth2.quran.foundation/oauth2/auth";
+export const QF_TOKEN_URL = "https://oauth2.quran.foundation/oauth2/token";
+export const QF_USERINFO_URL = "https://oauth2.quran.foundation/userinfo";
 export const QF_USER_API_URL =
-  process.env["QURAN_USER_API_URL"] ?? "https://user.qurancdn.com";
+  process.env["QURAN_USER_API_URL"] ?? "https://apis.quran.foundation";
 
 // Scopes needed for the user features we use
+// offline_access = refresh tokens, streak/reading_session/activity_day for progress tracking
 export const QF_SCOPES = [
   "openid",
+  "offline_access",
   "profile",
   "email",
-  "reading_session.create",
-  "activity_day.create",
-  "streak.read",
+  "user",
+  "reading_session",
+  "streak",
+  "activity_day",
 ].join(" ");

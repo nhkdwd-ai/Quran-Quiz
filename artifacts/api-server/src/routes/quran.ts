@@ -134,7 +134,7 @@ router.post("/user/reading-session", requireQFUser, async (req, res): Promise<vo
   }
 
   try {
-    const upstream = await fetch(`${QF_USER_API_URL}/api/v1/user/reading-sessions`, {
+    const upstream = await fetch(`${QF_USER_API_URL}/auth/v1/reading-sessions`, {
       method: "POST",
       headers: qfUserHeaders(req),
       body: JSON.stringify({ chapterNumber, verseNumber }),
@@ -156,7 +156,7 @@ router.post("/user/activity-day", requireQFUser, async (req, res): Promise<void>
   }
 
   try {
-    const upstream = await fetch(`${QF_USER_API_URL}/api/v1/user/activity-days`, {
+    const upstream = await fetch(`${QF_USER_API_URL}/auth/v1/activity-days`, {
       method: "POST",
       headers: qfUserHeaders(req),
       body: JSON.stringify({
@@ -178,7 +178,7 @@ router.post("/user/activity-day", requireQFUser, async (req, res): Promise<void>
 router.get("/user/streaks", requireQFUser, async (req, res): Promise<void> => {
   try {
     const upstream = await fetch(
-      `${QF_USER_API_URL}/api/v1/user/streaks?type=QURAN&status=ACTIVE&first=1`,
+      `${QF_USER_API_URL}/auth/v1/streaks?type=QURAN&status=ACTIVE&first=1`,
       { headers: qfUserHeaders(req) }
     );
     const data = await upstream.json();
