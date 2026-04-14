@@ -3,7 +3,6 @@ import { Link, useLocation } from "wouter";
 import { Moon, Sun, BookOpen, Trophy, BarChart2 } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
-import UserBadge from "@/components/UserBadge";
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
@@ -38,10 +37,6 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 <span className="hidden sm:inline-block">Stats</span>
               </Button>
             </Link>
-
-            <div className="w-px h-6 bg-border mx-1 sm:mx-2"></div>
-
-            <UserBadge />
 
             {mounted && (
               <Button
