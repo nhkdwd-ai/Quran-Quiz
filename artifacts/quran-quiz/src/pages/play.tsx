@@ -1,18 +1,27 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { Play, Pause, SkipForward, Loader2, CheckCircle2, XCircle, AlertCircle } from "lucide-react";
-import { getSurahs, getRandomAyahAudio, proxiedAudioUrl, RECITERS, getRandomInt, getRandomItems, type Surah, type AyahResponse } from "@/lib/quran-api";
+import {
+  Play, Pause, SkipForward, Loader2, CheckCircle2, XCircle,
+  AlertCircle, Lightbulb, Volume2, MapPin, BookOpen,
+} from "lucide-react";
+import {
+  getSurahs, getRandomAyahAudio, getAyahText, proxiedAudioUrl,
+  RECITERS, getRandomInt, getRandomItems, filterSurahsByJuz,
+  getSimilarReciters, SURAH_TO_JUZ, CLIP_SECONDS,
+  type Surah, type AyahResponse, type Difficulty, type JuzFilter,
+} from "@/lib/quran-api";
 import { recordReadingSession, recordActivityDay } from "@/hooks/useQFUser";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { useCreateScore } from "@workspace/api-client-react";
 import { type CreateScoreBodyGameMode } from "@workspace/api-client-react/src/generated/api.schemas";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-type GameMode = "surah" | "reciter" | "both";
+type GameMode = "surah" | "reciter" | "both" | "continue";
 
 interface Option {
   id: string | number;
@@ -27,17 +36,23 @@ interface CurrentQuestion {
   surahName: string;
   surahArabicName: string;
   reciterName: string;
+  reciterId: string;
+  juzNumber: number;
+  revelationType: string;
 }
 
 const TOTAL_QUESTIONS = 10;
+const HINT_COST = 3;
+const MORE_VERSE_COST = 3;
 
 export default function PlayGame() {
   const [, setLocation] = useLocation();
   const searchParams = new URLSearchParams(window.location.search);
   const mode = (searchParams.get("mode") || "surah") as GameMode;
+  const difficulty = (searchParams.get("difficulty") || "normal") as Difficulty;
+  const juzFilter = (searchParams.get("juz") || "all") as JuzFilter;
 
   const [surahs, setSurahs] = useState<Surah[]>([]);
-  const [surahsLoaded, setSurahsLoaded] = useState(false);
   const [currentQuestion, setCurrentQuestion] = useState<CurrentQuestion | null>(null);
   const [questionNumber, setQuestionNumber] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -51,28 +66,47 @@ export default function PlayGame() {
   const [playerName, setPlayerName] = useState("");
   const [correctCount, setCorrectCount] = useState(0);
 
+  // Hints
+  const [hintJuzUsed, setHintJuzUsed] = useState(false);
+  const [hintMakkiUsed, setHintMakkiUsed] = useState(false);
+  const [hintJuzValue, setHintJuzValue] = useState<number | null>(null);
+  const [hintMakkiValue, setHintMakkiValue] = useState<string | null>(null);
+
+  // More verse
+  const [moreVerseCount, setMoreVerseCount] = useState(0);
+  const [moreVerseLoading, setMoreVerseLoading] = useState(false);
+  const [nextAyahNum, setNextAyahNum] = useState<number | null>(null);
+
   const createScore = useCreateScore();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const surahsRef = useRef<Surah[]>([]);
   const gameStartTimeRef = useRef<number>(Date.now());
   const playedVersesRef = useRef<Array<{ surah: number; ayah: number }>>([]);
+  const clipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Keep surahsRef in sync
-  useEffect(() => {
-    surahsRef.current = surahs;
-  }, [surahs]);
+  useEffect(() => { surahsRef.current = surahs; }, [surahs]);
 
-  // Whenever currentQuestion changes, set audio src and attempt autoplay.
-  // This runs AFTER React has rendered the <audio> element, so audioRef is always valid.
+  // Set audio src + autoplay + clip timer whenever question changes
   useEffect(() => {
     if (!currentQuestion || !audioRef.current) return;
     const audio = audioRef.current;
     audio.src = proxiedAudioUrl(currentQuestion.ayah.audio);
     audio.load();
-    audio.play().catch(() => {
-      // Autoplay blocked by browser — user can click the play button
-    });
-  }, [currentQuestion]);
+    audio.play().catch(() => {});
+
+    // For hard mode: pause after N seconds
+    const clipSecs = CLIP_SECONDS[difficulty];
+    if (clipSecs > 0) {
+      if (clipTimerRef.current) clearTimeout(clipTimerRef.current);
+      clipTimerRef.current = setTimeout(() => {
+        audio.pause();
+      }, clipSecs * 1000);
+    }
+
+    return () => {
+      if (clipTimerRef.current) clearTimeout(clipTimerRef.current);
+    };
+  }, [currentQuestion, difficulty]);
 
   const generateQuestion = useCallback(async (surahsList: Surah[]) => {
     setLoading(true);
@@ -80,63 +114,89 @@ export default function PlayGame() {
     setIsAnswered(false);
     setAudioProgress(0);
     setLoadError(false);
+    setHintJuzUsed(false);
+    setHintMakkiUsed(false);
+    setHintJuzValue(null);
+    setHintMakkiValue(null);
+    setMoreVerseCount(0);
+    setNextAyahNum(null);
 
-    // Stop current audio
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.src = "";
     }
 
+    const filtered = filterSurahsByJuz(surahsList, juzFilter);
+    const pool = filtered.length > 0 ? filtered : surahsList;
+
     let attempts = 0;
     while (attempts < 3) {
       try {
-        const targetSurah = surahsList[getRandomInt(0, surahsList.length - 1)];
-        const targetAyahNum = getRandomInt(1, Math.min(targetSurah.numberOfAyahs, 20));
+        const targetSurah = pool[getRandomInt(0, pool.length - 1)];
+        const maxAyah = Math.min(targetSurah.numberOfAyahs, mode === "continue" ? targetSurah.numberOfAyahs - 1 : targetSurah.numberOfAyahs);
+        const targetAyahNum = getRandomInt(1, Math.min(maxAyah, 20));
         const targetReciter = RECITERS[getRandomInt(0, RECITERS.length - 1)];
 
         const ayahData = await getRandomAyahAudio(targetSurah.number, targetAyahNum, targetReciter.id);
+        if (!ayahData?.audio) { attempts++; continue; }
 
-        if (!ayahData || !ayahData.audio) {
-          attempts++;
-          continue;
-        }
-
+        const juz = SURAH_TO_JUZ[targetSurah.number] ?? 1;
         let options: Option[] = [];
         let correctOptionId: string | number = "";
 
         if (mode === "surah") {
           correctOptionId = targetSurah.number;
-          const otherSurahs = getRandomItems(surahsList.filter(s => s.number !== targetSurah.number), 3);
-          options = getRandomItems([targetSurah, ...otherSurahs].map(s => ({
-            id: s.number,
-            label: s.englishName,
-            arabicLabel: s.name,
+          const others = getRandomItems(pool.filter(s => s.number !== targetSurah.number), 3);
+          options = getRandomItems([targetSurah, ...others].map(s => ({
+            id: s.number, label: s.englishName, arabicLabel: s.name,
           })), 4);
+
         } else if (mode === "reciter") {
           correctOptionId = targetReciter.id;
-          const otherReciters = getRandomItems(RECITERS.filter(r => r.id !== targetReciter.id), 3);
-          options = getRandomItems([targetReciter, ...otherReciters].map(r => ({
-            id: r.id,
-            label: r.name,
+          // Pick 3 wrong reciters — prefer similar-sounding ones for harder questions
+          const similar = getSimilarReciters(targetReciter.id);
+          const dissimilar = RECITERS.filter(r => r.id !== targetReciter.id && !similar.find(s => s.id === r.id));
+          const wrongPool = [...similar, ...dissimilar];
+          const others = getRandomItems(wrongPool, 3);
+          options = getRandomItems([targetReciter, ...others].map(r => ({
+            id: r.id, label: r.name,
           })), 4);
-        } else {
-          // Both mode: guess surah AND reciter together
+
+        } else if (mode === "both") {
           correctOptionId = `${targetSurah.number}__${targetReciter.id}`;
           const wrongOptions: Option[] = [];
           const usedIds = new Set([correctOptionId]);
+          const similarReciters = getSimilarReciters(targetReciter.id);
+
+          // Strategy: mix same-reciter-diff-surah, diff-reciter-same-surah, fully-random
+          const strategies = [
+            // Same reciter, different surah
+            () => {
+              const wS = pool[getRandomInt(0, pool.length - 1)];
+              return { surah: wS, reciter: targetReciter };
+            },
+            // Same surah, different reciter (prefer similar-sounding)
+            () => {
+              const pool2 = similarReciters.length > 0 ? similarReciters : RECITERS.filter(r => r.id !== targetReciter.id);
+              const wR = pool2[getRandomInt(0, pool2.length - 1)];
+              return { surah: targetSurah, reciter: wR };
+            },
+            // Fully random
+            () => {
+              const wS = pool[getRandomInt(0, pool.length - 1)];
+              const wR = RECITERS[getRandomInt(0, RECITERS.length - 1)];
+              return { surah: wS, reciter: wR };
+            },
+          ];
+
           let tries = 0;
-          while (wrongOptions.length < 3 && tries < 20) {
+          while (wrongOptions.length < 3 && tries < 30) {
             tries++;
-            const wS = surahsList[getRandomInt(0, surahsList.length - 1)];
-            const wR = RECITERS[getRandomInt(0, RECITERS.length - 1)];
+            const { surah: wS, reciter: wR } = strategies[wrongOptions.length % strategies.length]();
             const wId = `${wS.number}__${wR.id}`;
             if (!usedIds.has(wId)) {
               usedIds.add(wId);
-              wrongOptions.push({
-                id: wId,
-                label: `${wS.englishName} — ${wR.name}`,
-                arabicLabel: wS.name,
-              });
+              wrongOptions.push({ id: wId, label: `${wS.englishName} — ${wR.name}`, arabicLabel: wS.name });
             }
           }
           options = getRandomItems([{
@@ -144,6 +204,33 @@ export default function PlayGame() {
             label: `${targetSurah.englishName} — ${targetReciter.name}`,
             arabicLabel: targetSurah.name,
           }, ...wrongOptions], 4);
+
+        } else if (mode === "continue") {
+          // Fetch next ayah text as the correct answer
+          const nextAyah = await getAyahText(targetSurah.number, targetAyahNum + 1);
+          correctOptionId = `${targetSurah.number}:${targetAyahNum + 1}`;
+          setNextAyahNum(targetAyahNum + 1);
+
+          // 3 wrong options: random ayahs from other surahs
+          const wrongTexts: Option[] = [];
+          const usedIds2 = new Set([correctOptionId]);
+          let tries2 = 0;
+          while (wrongTexts.length < 3 && tries2 < 10) {
+            tries2++;
+            try {
+              const wS = pool.filter(s => s.number !== targetSurah.number)[getRandomInt(0, pool.length - 2)];
+              const wA = getRandomInt(1, Math.min(wS.numberOfAyahs, 20));
+              const wId = `${wS.number}:${wA}`;
+              if (!usedIds2.has(wId)) {
+                usedIds2.add(wId);
+                const wText = await getAyahText(wS.number, wA);
+                wrongTexts.push({ id: wId, label: wText.text });
+              }
+            } catch { /* skip */ }
+          }
+          options = getRandomItems([{
+            id: correctOptionId, label: nextAyah.text,
+          }, ...wrongTexts], 4);
         }
 
         setCurrentQuestion({
@@ -153,28 +240,26 @@ export default function PlayGame() {
           surahName: targetSurah.englishName,
           surahArabicName: targetSurah.name,
           reciterName: targetReciter.name,
+          reciterId: targetReciter.id,
+          juzNumber: juz,
+          revelationType: targetSurah.revelationType,
         });
         setLoading(false);
-        // Audio setup is handled by the useEffect watching currentQuestion
         return;
       } catch {
         attempts++;
       }
     }
-
-    // All attempts failed
     setLoadError(true);
     setLoading(false);
-  }, [mode]);
+  }, [mode, juzFilter]);
 
-  // Initial load: fetch surahs then generate first question
   useEffect(() => {
     const init = async () => {
       try {
         const surahsData = await getSurahs();
         setSurahs(surahsData);
         surahsRef.current = surahsData;
-        setSurahsLoaded(true);
         await generateQuestion(surahsData);
       } catch {
         setLoadError(true);
@@ -189,20 +274,62 @@ export default function PlayGame() {
     setSelectedOption(optionId);
     setIsAnswered(true);
 
-    if (optionId === currentQuestion.correctOptionId) {
-      setScore(prev => prev + (mode === "both" ? 20 : 10));
+    const correct = optionId === currentQuestion.correctOptionId;
+    if (correct) {
+      const basePoints = mode === "both" ? 20 : 10;
+      const hintPenalty = (hintJuzUsed ? HINT_COST : 0) + (hintMakkiUsed ? HINT_COST : 0);
+      const versePenalty = moreVerseCount * MORE_VERSE_COST;
+      const earned = Math.max(0, basePoints - hintPenalty - versePenalty);
+      setScore(prev => prev + earned);
       setCorrectCount(prev => prev + 1);
     }
 
-    if (audioRef.current) {
-      audioRef.current.pause();
-    }
+    if (audioRef.current) audioRef.current.pause();
 
-    // Record this verse as a reading session (fire-and-forget)
-    const ayahNum = currentQuestion.ayah.number;
     const surahNum = currentQuestion.ayah.surah.number;
+    const ayahNum = currentQuestion.ayah.number;
     playedVersesRef.current.push({ surah: surahNum, ayah: ayahNum });
     recordReadingSession(surahNum, ayahNum);
+  };
+
+  const handleHintJuz = () => {
+    if (hintJuzUsed || !currentQuestion) return;
+    setHintJuzUsed(true);
+    setHintJuzValue(currentQuestion.juzNumber);
+  };
+
+  const handleHintMakki = () => {
+    if (hintMakkiUsed || !currentQuestion) return;
+    setHintMakkiUsed(true);
+    setHintMakkiValue(currentQuestion.revelationType === "Meccan" ? "Makki" : "Madani");
+  };
+
+  const handleMoreVerse = async () => {
+    if (!currentQuestion || moreVerseLoading || isAnswered) return;
+    const surahNum = currentQuestion.ayah.surah.number;
+    const surah = surahsRef.current.find(s => s.number === surahNum);
+    if (!surah) return;
+
+    const currentAyahInSurah = currentQuestion.ayah.number - (currentQuestion.ayah.surah.number > 1
+      ? surahsRef.current.slice(0, surahNum - 1).reduce((a, s) => a + s.numberOfAyahs, 0)
+      : 0);
+    const nextAyah = (nextAyahNum ?? currentAyahInSurah) + 1;
+
+    if (nextAyah > surah.numberOfAyahs) return;
+
+    setMoreVerseLoading(true);
+    try {
+      const extra = await getRandomAyahAudio(surahNum, nextAyah, currentQuestion.reciterId);
+      if (extra?.audio && audioRef.current) {
+        audioRef.current.src = proxiedAudioUrl(extra.audio);
+        audioRef.current.load();
+        await audioRef.current.play().catch(() => {});
+      }
+      setNextAyahNum(nextAyah);
+      setMoreVerseCount(prev => prev + 1);
+    } catch { /* silent */ } finally {
+      setMoreVerseLoading(false);
+    }
   };
 
   const handleNext = async () => {
@@ -211,13 +338,10 @@ export default function PlayGame() {
       setQuestionNumber(nextNum);
       await generateQuestion(surahsRef.current);
     } else {
-      // Game over — record activity day with total seconds played
       const seconds = Math.round((Date.now() - gameStartTimeRef.current) / 1000);
       const verses = playedVersesRef.current;
       if (verses.length > 0) {
-        const ranges = verses
-          .map(v => `${v.surah}:${v.ayah}-${v.surah}:${v.ayah}`)
-          .join(",");
+        const ranges = verses.map(v => `${v.surah}:${v.ayah}-${v.surah}:${v.ayah}`).join(",");
         recordActivityDay(Math.max(seconds, 60), ranges);
       }
       setIsGameOver(true);
@@ -226,52 +350,42 @@ export default function PlayGame() {
 
   const toggleAudio = () => {
     if (!audioRef.current) return;
-    if (isPlaying) {
-      audioRef.current.pause();
-    } else {
-      audioRef.current.play().catch(() => {});
-    }
+    if (isPlaying) audioRef.current.pause();
+    else audioRef.current.play().catch(() => {});
   };
 
   const handleAudioTimeUpdate = () => {
-    if (audioRef.current && audioRef.current.duration) {
-      const progress = (audioRef.current.currentTime / audioRef.current.duration) * 100;
-      setAudioProgress(isNaN(progress) ? 0 : progress);
+    if (audioRef.current?.duration) {
+      const p = (audioRef.current.currentTime / audioRef.current.duration) * 100;
+      setAudioProgress(isNaN(p) ? 0 : p);
     }
   };
 
   const submitScore = () => {
     if (!playerName.trim()) return;
     createScore.mutate(
-      {
-        data: {
-          playerName: playerName.trim(),
-          score,
-          totalQuestions: TOTAL_QUESTIONS,
-          correctAnswers: correctCount,
-          gameMode: mode as CreateScoreBodyGameMode,
-        },
-      },
-      {
-        onSuccess: () => setLocation("/leaderboard"),
-      }
+      { data: { playerName: playerName.trim(), score, totalQuestions: TOTAL_QUESTIONS, correctAnswers: correctCount, gameMode: mode as CreateScoreBodyGameMode } },
+      { onSuccess: () => setLocation("/leaderboard") }
     );
-  };
-
-  const retryQuestion = () => {
-    generateQuestion(surahsRef.current);
   };
 
   const questionLabel =
     mode === "surah" ? "Guess the Surah" :
     mode === "reciter" ? "Guess the Reciter" :
-    "Guess Both";
+    mode === "both" ? "Guess Both" :
+    "Continue the Ayah";
+
+  const difficultyLabel =
+    difficulty === "easy" ? "Easy" :
+    difficulty === "hard" ? "Hafiz Mode" : "Normal";
 
   if (loading && !currentQuestion) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-4 gap-4">
         <Loader2 className="w-12 h-12 animate-spin text-primary" />
-        <p className="text-muted-foreground animate-pulse">Loading recitation...</p>
+        <p className="text-muted-foreground animate-pulse">
+          {mode === "continue" ? "Loading ayah text..." : "Loading recitation..."}
+        </p>
       </div>
     );
   }
@@ -280,9 +394,9 @@ export default function PlayGame() {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-4 gap-4 text-center">
         <AlertCircle className="w-12 h-12 text-destructive" />
-        <p className="text-lg font-semibold">Failed to load audio</p>
-        <p className="text-muted-foreground max-w-sm">Could not fetch recitation audio. Please check your connection and try again.</p>
-        <Button onClick={retryQuestion}>Try Again</Button>
+        <p className="text-lg font-semibold">Failed to load</p>
+        <p className="text-muted-foreground max-w-sm">Could not fetch audio. Please check your connection and try again.</p>
+        <Button onClick={() => generateQuestion(surahsRef.current)}>Try Again</Button>
       </div>
     );
   }
@@ -290,11 +404,12 @@ export default function PlayGame() {
   return (
     <div className="flex-1 container mx-auto max-w-3xl px-4 py-8 md:py-12 flex flex-col">
       {/* Header */}
-      <div className="mb-8 flex items-center justify-between">
+      <div className="mb-6 flex items-center justify-between">
         <div>
-          <p className="text-sm text-muted-foreground font-medium uppercase tracking-wider mb-1">
-            {questionLabel}
-          </p>
+          <div className="flex items-center gap-2 mb-1">
+            <p className="text-sm text-muted-foreground font-medium uppercase tracking-wider">{questionLabel}</p>
+            <Badge variant="outline" className="text-xs">{difficultyLabel}</Badge>
+          </div>
           <span className="text-2xl font-bold text-primary">Score: {score}</span>
         </div>
         <div className="text-right">
@@ -311,13 +426,12 @@ export default function PlayGame() {
       </div>
 
       {/* Audio Player Card */}
-      <Card className="border-none shadow-xl bg-card/60 backdrop-blur mb-8 overflow-hidden relative">
+      <Card className="border-none shadow-xl bg-card/60 backdrop-blur mb-4 overflow-hidden relative">
         <div className="absolute inset-0 bg-gradient-to-br from-primary/5 to-transparent pointer-events-none" />
-        <CardContent className="p-8 md:p-12 flex flex-col items-center relative z-10">
+        <CardContent className="p-8 md:p-10 flex flex-col items-center relative z-10">
           <div
-            className="w-24 h-24 rounded-full bg-primary/10 flex items-center justify-center mb-8 relative group cursor-pointer"
+            className="w-24 h-24 rounded-full bg-primary/10 flex items-center justify-center mb-6 relative group cursor-pointer"
             onClick={toggleAudio}
-            data-testid="button-play-pause"
           >
             <div className="absolute inset-0 rounded-full border-2 border-primary/20 animate-[spin_10s_linear_infinite]" />
             <div className="absolute inset-2 rounded-full border border-primary/40 animate-[spin_15s_linear_infinite_reverse]" />
@@ -331,15 +445,17 @@ export default function PlayGame() {
           </div>
 
           <div className="w-full max-w-md h-2 bg-secondary/20 rounded-full overflow-hidden mb-2">
-            <div
-              className="h-full bg-primary transition-all duration-100 ease-linear"
-              style={{ width: `${audioProgress}%` }}
-            />
+            <div className="h-full bg-primary transition-all duration-100 ease-linear" style={{ width: `${audioProgress}%` }} />
           </div>
-
-          <p className="text-xs text-muted-foreground mt-2">
-            {isPlaying ? "Playing..." : "Click to play"}
+          <p className="text-xs text-muted-foreground">
+            {difficulty === "hard" ? "10 second clip" : isPlaying ? "Playing..." : "Click to play"}
           </p>
+
+          {mode === "continue" && (
+            <p className="mt-3 text-sm text-muted-foreground text-center">
+              Listen carefully — which ayah comes <span className="font-semibold text-primary">after</span> this one?
+            </p>
+          )}
 
           <audio
             ref={audioRef}
@@ -351,6 +467,60 @@ export default function PlayGame() {
         </CardContent>
       </Card>
 
+      {/* Hints + More Verse Row */}
+      {!isAnswered && currentQuestion && (
+        <div className="flex flex-wrap gap-2 mb-5 justify-center">
+          {/* Juz hint */}
+          <button
+            onClick={handleHintJuz}
+            disabled={hintJuzUsed}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+              hintJuzUsed
+                ? "border-primary/30 bg-primary/10 text-primary cursor-default"
+                : "border-border hover:border-primary/50 text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            {hintJuzUsed ? `Juz ${hintJuzValue}` : `Juz Number (–${HINT_COST}pts)`}
+          </button>
+
+          {/* Makki/Madani hint */}
+          {mode !== "reciter" && (
+            <button
+              onClick={handleHintMakki}
+              disabled={hintMakkiUsed}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                hintMakkiUsed
+                  ? "border-primary/30 bg-primary/10 text-primary cursor-default"
+                  : "border-border hover:border-primary/50 text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              {hintMakkiUsed ? hintMakkiValue! : `Makki/Madani (–${HINT_COST}pts)`}
+            </button>
+          )}
+
+          {/* More verse */}
+          {mode !== "continue" && (
+            <button
+              onClick={handleMoreVerse}
+              disabled={moreVerseLoading}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-border hover:border-amber-500/50 text-muted-foreground hover:text-amber-500 transition-all"
+            >
+              {moreVerseLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Volume2 className="w-3.5 h-3.5" />}
+              More Verse (–{MORE_VERSE_COST}pts){moreVerseCount > 0 && ` ×${moreVerseCount}`}
+            </button>
+          )}
+
+          {(hintJuzUsed || hintMakkiUsed || moreVerseCount > 0) && (
+            <div className="flex items-center gap-1 text-xs text-muted-foreground/60">
+              <Lightbulb className="w-3 h-3" />
+              –{(hintJuzUsed ? HINT_COST : 0) + (hintMakkiUsed ? HINT_COST : 0) + moreVerseCount * MORE_VERSE_COST}pts penalty
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Answer Options */}
       <AnimatePresence mode="wait">
         {currentQuestion && !loading && (
@@ -359,7 +529,7 @@ export default function PlayGame() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="grid grid-cols-1 md:grid-cols-2 gap-4"
+            className={`grid gap-3 ${mode === "continue" ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2"}`}
           >
             {currentQuestion.options.map((option, idx) => {
               const isSelected = selectedOption === option.id;
@@ -383,19 +553,18 @@ export default function PlayGame() {
               return (
                 <motion.button
                   key={String(option.id)}
-                  initial={{ opacity: 0, y: 20 }}
+                  initial={{ opacity: 0, y: 16 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.3, delay: idx * 0.08 }}
+                  transition={{ duration: 0.25, delay: idx * 0.06 }}
                   onClick={() => handleOptionSelect(option.id)}
                   disabled={isAnswered}
-                  data-testid={`option-${idx}`}
-                  className={`p-5 text-left rounded-xl border-2 transition-all duration-300 flex items-center justify-between gap-3 group ${btnClass}`}
+                  className={`p-4 text-left rounded-xl border-2 transition-all duration-300 flex items-center justify-between gap-3 group ${btnClass}`}
                 >
                   <div className="flex-1 min-w-0">
-                    <span className="block font-semibold text-base leading-snug">
+                    <span className={`block font-semibold leading-snug ${mode === "continue" ? "font-arabic text-2xl text-right leading-loose" : "text-base"}`}>
                       {option.label}
                     </span>
-                    {option.arabicLabel && (
+                    {option.arabicLabel && mode !== "continue" && (
                       <span className="block font-arabic text-xl mt-1 opacity-70 leading-relaxed">
                         {option.arabicLabel}
                       </span>
@@ -409,27 +578,31 @@ export default function PlayGame() {
         )}
       </AnimatePresence>
 
-      {/* Next Button */}
+      {/* Next Button + Answer Reveal */}
       <AnimatePresence>
         {isAnswered && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="mt-8 flex flex-col items-center gap-3"
+            className="mt-6 flex flex-col items-center gap-3"
           >
             {currentQuestion && selectedOption !== currentQuestion.correctOptionId && (
-              <p className="text-sm text-muted-foreground">
-                Correct answer:{" "}
+              <p className="text-sm text-muted-foreground text-center">
+                Correct:{" "}
                 <span className="font-semibold text-green-600 dark:text-green-400">
                   {currentQuestion.options.find(o => o.id === currentQuestion.correctOptionId)?.label}
                 </span>
+              </p>
+            )}
+            {currentQuestion && mode !== "continue" && (
+              <p className="text-xs text-muted-foreground/70">
+                {currentQuestion.surahName} ({currentQuestion.surahArabicName}) · Juz {currentQuestion.juzNumber} · {currentQuestion.revelationType === "Meccan" ? "Makki" : "Madani"} · {currentQuestion.reciterName}
               </p>
             )}
             <Button
               size="lg"
               onClick={handleNext}
               className="gap-2 px-8 py-6 text-lg rounded-full shadow-xl"
-              data-testid="button-next"
             >
               {questionNumber + 1 < TOTAL_QUESTIONS ? "Next Question" : "Finish Game"}
               <SkipForward className="w-5 h-5" />
@@ -444,34 +617,24 @@ export default function PlayGame() {
           <DialogHeader>
             <DialogTitle className="text-2xl text-center">Round Complete!</DialogTitle>
             <DialogDescription className="text-center pt-2">
-              You scored{" "}
-              <span className="font-bold text-primary text-xl">{score}</span> points
-              <br />
-              ({correctCount} out of {TOTAL_QUESTIONS} correct)
+              You scored <span className="font-bold text-primary text-xl">{score}</span> points
+              <br />({correctCount} out of {TOTAL_QUESTIONS} correct)
             </DialogDescription>
           </DialogHeader>
-          <div className="py-4">
-            <div className="space-y-2">
-              <Label htmlFor="player-name">Enter your name to save score</Label>
-              <Input
-                id="player-name"
-                data-testid="input-player-name"
-                placeholder="Your Name"
-                value={playerName}
-                onChange={e => setPlayerName(e.target.value)}
-                onKeyDown={e => { if (e.key === "Enter") submitScore(); }}
-                className="text-lg"
-                autoFocus
-              />
-            </div>
+          <div className="py-4 space-y-2">
+            <Label htmlFor="player-name">Enter your name to save score</Label>
+            <Input
+              id="player-name"
+              placeholder="Your Name"
+              value={playerName}
+              onChange={e => setPlayerName(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter") submitScore(); }}
+              className="text-lg"
+              autoFocus
+            />
           </div>
           <DialogFooter className="flex-col gap-2">
-            <Button
-              onClick={submitScore}
-              disabled={!playerName.trim() || createScore.isPending}
-              className="w-full"
-              data-testid="button-save-score"
-            >
+            <Button onClick={submitScore} disabled={!playerName.trim() || createScore.isPending} className="w-full">
               {createScore.isPending && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
               Save Score to Leaderboard
             </Button>

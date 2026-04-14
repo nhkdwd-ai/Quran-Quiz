@@ -1,8 +1,11 @@
+import { useState } from "react";
 import { motion } from "framer-motion";
-import { Link } from "wouter";
-import { BookOpen, Mic2, Layers } from "lucide-react";
+import { useLocation } from "wouter";
+import { BookOpen, Mic2, Layers, BookMarked, ChevronRight } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import type { Difficulty, JuzFilter } from "@/lib/quran-api";
 
 const modes = [
   {
@@ -12,6 +15,8 @@ const modes = [
     icon: BookOpen,
     color: "text-emerald-500",
     bg: "bg-emerald-500/10",
+    border: "hover:border-emerald-500/50",
+    points: "10 pts/question",
   },
   {
     id: "reciter",
@@ -20,83 +25,191 @@ const modes = [
     icon: Mic2,
     color: "text-amber-500",
     bg: "bg-amber-500/10",
+    border: "hover:border-amber-500/50",
+    points: "10 pts/question",
   },
   {
     id: "both",
     title: "Guess Both",
-    description: "The ultimate challenge. Identify both the Surah and the reciter.",
+    description: "The ultimate challenge — identify both the Surah and the reciter.",
     icon: Layers,
     color: "text-indigo-500",
     bg: "bg-indigo-500/10",
+    border: "hover:border-indigo-500/50",
+    points: "20 pts/question",
   },
+  {
+    id: "continue",
+    title: "Continue the Ayah",
+    description: "Listen to an ayah — then pick which ayah comes next. Perfect for memorisation.",
+    icon: BookMarked,
+    color: "text-rose-500",
+    bg: "bg-rose-500/10",
+    border: "hover:border-rose-500/50",
+    points: "10 pts/question",
+    badge: "New",
+  },
+];
+
+const difficulties: { id: Difficulty; label: string; description: string }[] = [
+  { id: "easy",   label: "Easy",       description: "Full clips · Last 5 Juz" },
+  { id: "normal", label: "Normal",     description: "Full clips · All Surahs" },
+  { id: "hard",   label: "Hafiz Mode", description: "10s clips · All Surahs" },
+];
+
+const juzOptions: { id: JuzFilter; label: string }[] = [
+  { id: "all",    label: "All Surahs" },
+  { id: "last5",  label: "Last 5 Juz (Juz 26–30)" },
+  { id: "last10", label: "Last 10 Juz (Juz 21–30)" },
+  { id: "last15", label: "Last 15 Juz (Juz 16–30)" },
+  { id: "juz30",  label: "Juz 30 Only" },
 ];
 
 const containerVariants = {
   hidden: { opacity: 0 },
-  show: {
-    opacity: 1,
-    transition: {
-      staggerChildren: 0.1,
-    },
-  },
+  show: { opacity: 1, transition: { staggerChildren: 0.08 } },
 };
-
 const itemVariants = {
   hidden: { opacity: 0, y: 20 },
   show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } },
 };
 
 export default function Home() {
+  const [, setLocation] = useLocation();
+  const [difficulty, setDifficulty] = useState<Difficulty>("normal");
+  const [juzFilter, setJuzFilter] = useState<JuzFilter>("all");
+
+  const handlePlay = (modeId: string) => {
+    const effectiveJuz = difficulty === "easy" && juzFilter === "all" ? "last5" : juzFilter;
+    setLocation(`/play?mode=${modeId}&difficulty=${difficulty}&juz=${effectiveJuz}`);
+  };
+
   return (
-    <div className="flex-1 container mx-auto max-w-5xl px-4 py-12 md:py-24 flex flex-col items-center justify-center">
+    <div className="flex-1 container mx-auto max-w-5xl px-4 py-10 md:py-16 flex flex-col items-center">
       <motion.div
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5 }}
-        className="text-center max-w-2xl mx-auto mb-16"
+        className="text-center max-w-2xl mx-auto mb-10"
       >
-        <div className="inline-flex items-center justify-center p-3 bg-primary/10 rounded-2xl mb-6">
+        <div className="inline-flex items-center justify-center p-3 bg-primary/10 rounded-2xl mb-5">
           <BookOpen className="w-8 h-8 text-primary" />
         </div>
-        <h1 className="text-4xl md:text-6xl font-bold tracking-tight mb-6">
+        <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-4">
           Test Your <span className="text-primary">Quranic</span> Knowledge
         </h1>
-        <p className="text-lg md:text-xl text-muted-foreground leading-relaxed">
-          A spiritually enriching, playful knowledge game. Listen to short audio clips of Quranic recitations and try to identify the Surah, the reciter, or both.
+        <p className="text-base md:text-lg text-muted-foreground leading-relaxed">
+          Listen to Quranic recitations and identify the Surah, the reciter, or what comes next.
         </p>
       </motion.div>
 
+      {/* Settings */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.15 }}
+        className="w-full max-w-4xl mb-8 space-y-4"
+      >
+        {/* Difficulty */}
+        <div className="bg-card/50 border border-border/50 rounded-2xl p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">Difficulty</p>
+          <div className="flex flex-wrap gap-2">
+            {difficulties.map(d => (
+              <button
+                key={d.id}
+                onClick={() => {
+                  setDifficulty(d.id);
+                  if (d.id === "easy") setJuzFilter("last5");
+                  if (d.id !== "easy" && juzFilter === "last5") setJuzFilter("all");
+                }}
+                className={`px-4 py-2 rounded-xl text-sm font-medium transition-all border-2 ${
+                  difficulty === d.id
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border hover:border-primary/40 text-muted-foreground"
+                }`}
+              >
+                <span>{d.label}</span>
+                <span className="block text-xs font-normal opacity-70">{d.description}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Juz filter */}
+        <div className="bg-card/50 border border-border/50 rounded-2xl p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">Juz / Surah Range</p>
+          <div className="flex flex-wrap gap-2">
+            {juzOptions.map(opt => (
+              <button
+                key={opt.id}
+                onClick={() => setJuzFilter(opt.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all border ${
+                  juzFilter === opt.id
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border hover:border-primary/40 text-muted-foreground"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </motion.div>
+
+      {/* Mode cards */}
       <motion.div
         variants={containerVariants}
         initial="hidden"
         animate="show"
-        className="grid grid-cols-1 md:grid-cols-3 gap-6 w-full max-w-4xl"
+        className="grid grid-cols-1 md:grid-cols-2 gap-5 w-full max-w-4xl"
       >
-        {modes.map((mode) => (
+        {modes.map(mode => (
           <motion.div key={mode.id} variants={itemVariants}>
-            <Link href={`/play?mode=${mode.id}`}>
-              <Card className="h-full cursor-pointer hover:border-primary/50 transition-all duration-300 hover:shadow-lg group border-border/50 bg-card/50 backdrop-blur-sm">
-                <CardHeader>
-                  <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 ${mode.bg} group-hover:scale-110 transition-transform duration-300`}>
+            <Card
+              className={`h-full cursor-pointer transition-all duration-300 hover:shadow-xl border-border/50 bg-card/50 backdrop-blur-sm group ${mode.border}`}
+              onClick={() => handlePlay(mode.id)}
+            >
+              <CardHeader className="pb-2">
+                <div className="flex items-start justify-between">
+                  <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${mode.bg} group-hover:scale-110 transition-transform duration-300`}>
                     <mode.icon className={`w-6 h-6 ${mode.color}`} />
                   </div>
-                  <CardTitle className="text-xl">{mode.title}</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <CardDescription className="text-sm text-muted-foreground">
-                    {mode.description}
-                  </CardDescription>
-                  <div className="mt-6">
-                    <Button variant="secondary" className="w-full group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
-                      Play Now
-                    </Button>
+                  <div className="flex items-center gap-2">
+                    {mode.badge && (
+                      <Badge variant="secondary" className="text-xs bg-rose-500/10 text-rose-500 border-rose-500/20">
+                        {mode.badge}
+                      </Badge>
+                    )}
+                    <span className="text-xs text-muted-foreground font-medium">{mode.points}</span>
                   </div>
-                </CardContent>
-              </Card>
-            </Link>
+                </div>
+                <CardTitle className="text-lg mt-3">{mode.title}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <CardDescription className="text-sm text-muted-foreground leading-relaxed">
+                  {mode.description}
+                </CardDescription>
+                <Button
+                  variant="secondary"
+                  className={`w-full mt-5 gap-2 group-hover:bg-primary group-hover:text-primary-foreground transition-colors`}
+                >
+                  Play Now <ChevronRight className="w-4 h-4" />
+                </Button>
+              </CardContent>
+            </Card>
           </motion.div>
         ))}
       </motion.div>
+
+      <motion.p
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.6 }}
+        className="mt-8 text-xs text-muted-foreground/60 text-center"
+      >
+        Use hints during the game (Juz number, Makki/Madani) — each hint costs 3 points.
+        Press "More Verse" to hear an extra ayah for 3 points.
+      </motion.p>
     </div>
   );
 }

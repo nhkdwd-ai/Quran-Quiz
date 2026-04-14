@@ -25,15 +25,60 @@ export interface AyahResponse {
   edition: Edition;
 }
 
-// Only include verified, working audio editions from Al-Quran Cloud API
+// Expanded list of reciters — includes popular/viral ones and similar-sounding pairs
 export const RECITERS = [
-  { id: "ar.alafasy", name: "Mishary Rashid Alafasy" },
+  { id: "ar.alafasy",            name: "Mishary Rashid Alafasy" },
   { id: "ar.abdurrahmaansudais", name: "Abdur-Rahman as-Sudais" },
-  { id: "ar.husary", name: "Mahmoud Khalil Al-Husary" },
-  { id: "ar.minshawi", name: "Mohamed Siddiq al-Minshawi" },
-  { id: "ar.mahermuaiqly", name: "Maher Al Mueaqly" },
-  { id: "ar.hanirifai", name: "Hani Ar-Rifai" },
+  { id: "ar.husary",             name: "Mahmoud Khalil Al-Husary" },
+  { id: "ar.minshawi",           name: "Mohamed Siddiq al-Minshawi" },
+  { id: "ar.mahermuaiqly",       name: "Maher Al Mueaqly" },
+  { id: "ar.hanirifai",          name: "Hani Ar-Rifai" },
+  { id: "ar.saadalghamdi",       name: "Saad Al-Ghamdi" },
+  { id: "ar.abdulbasitabdulsamad", name: "Abdul Basit Abdul Samad" },
+  { id: "ar.saudshuraym",        name: "Saud Al-Shuraim" },
+  { id: "ar.muhammadayyoub",     name: "Muhammad Ayyoub" },
 ];
+
+// Groups of reciters that sound similar — used for harder "both" mode options
+export const SIMILAR_RECITER_GROUPS = [
+  ["ar.alafasy", "ar.mahermuaiqly", "ar.saadalghamdi"],
+  ["ar.abdurrahmaansudais", "ar.saudshuraym", "ar.muhammadayyoub"],
+  ["ar.husary", "ar.minshawi", "ar.abdulbasitabdulsamad"],
+  ["ar.hanirifai"],
+];
+
+// Maps each surah number (1-114) to its primary Juz
+export const SURAH_TO_JUZ: Record<number, number> = {
+  1:1,2:1,3:3,4:4,5:6,6:7,7:8,8:9,9:10,10:11,
+  11:11,12:12,13:13,14:13,15:14,16:14,17:15,18:15,19:16,20:16,
+  21:17,22:17,23:18,24:18,25:18,26:19,27:19,28:20,29:20,30:21,
+  31:21,32:21,33:21,34:22,35:22,36:22,37:23,38:23,39:23,40:24,
+  41:24,42:25,43:25,44:25,45:25,46:26,47:26,48:26,49:26,50:26,
+  51:26,52:27,53:27,54:27,55:27,56:27,57:27,58:28,59:28,60:28,
+  61:28,62:28,63:28,64:28,65:28,66:28,67:29,68:29,69:29,70:29,
+  71:29,72:29,73:29,74:29,75:29,76:29,77:29,78:30,79:30,80:30,
+  81:30,82:30,83:30,84:30,85:30,86:30,87:30,88:30,89:30,90:30,
+  91:30,92:30,93:30,94:30,95:30,96:30,97:30,98:30,99:30,100:30,
+  101:30,102:30,103:30,104:30,105:30,106:30,107:30,108:30,109:30,
+  110:30,111:30,112:30,113:30,114:30,
+};
+
+export type JuzFilter = "all" | "last5" | "last10" | "last15" | "juz30";
+
+export function filterSurahsByJuz(surahs: Surah[], filter: JuzFilter): Surah[] {
+  if (filter === "all") return surahs;
+  const minJuz = filter === "juz30" ? 30 : filter === "last5" ? 26 : filter === "last10" ? 21 : 16;
+  return surahs.filter(s => (SURAH_TO_JUZ[s.number] ?? 1) >= minJuz);
+}
+
+export type Difficulty = "easy" | "normal" | "hard";
+
+// How many seconds to play before auto-pausing (hard/hafiz mode). 0 = no limit.
+export const CLIP_SECONDS: Record<Difficulty, number> = {
+  easy: 0,
+  normal: 0,
+  hard: 10,
+};
 
 let surahsCache: Surah[] | null = null;
 
@@ -61,6 +106,15 @@ export async function getRandomAyahAudio(
   return data.data;
 }
 
+export async function getAyahText(surahNumber: number, ayahNumber: number): Promise<AyahResponse> {
+  const url = `https://api.alquran.cloud/v1/ayah/${surahNumber}:${ayahNumber}/quran-uthmani`;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to fetch ayah text: ${res.status}`);
+  const data = await res.json();
+  if (data.code !== 200) throw new Error("Bad response from text API");
+  return data.data;
+}
+
 /**
  * Wraps an external audio URL through our backend proxy so it works
  * on deployed HTTPS sites without CORS / COEP / mixed-content issues.
@@ -76,4 +130,10 @@ export function getRandomInt(min: number, max: number) {
 export function getRandomItems<T>(arr: T[], count: number): T[] {
   const shuffled = [...arr].sort(() => 0.5 - Math.random());
   return shuffled.slice(0, count);
+}
+
+/** Return reciters from the same "similar sound" group as the given reciter */
+export function getSimilarReciters(reciterId: string) {
+  const group = SIMILAR_RECITER_GROUPS.find(g => g.includes(reciterId)) ?? [];
+  return RECITERS.filter(r => group.includes(r.id) && r.id !== reciterId);
 }
