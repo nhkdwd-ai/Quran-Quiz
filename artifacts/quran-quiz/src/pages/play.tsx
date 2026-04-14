@@ -19,7 +19,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useCreateScore } from "@workspace/api-client-react";
 import { type CreateScoreBodyGameMode } from "@workspace/api-client-react/src/generated/api.schemas";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -819,7 +819,7 @@ export default function PlayGame() {
               autoFocus
             />
           </div>
-          <DialogFooter className="flex-col gap-2 mt-0">
+          <div className="flex flex-col gap-2">
             <Button onClick={submitScore} disabled={!playerName.trim() || createScore.isPending} className="w-full">
               {createScore.isPending && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
               Save Score to Leaderboard
@@ -831,7 +831,7 @@ export default function PlayGame() {
             <Button variant="ghost" onClick={() => setLocation("/")} className="w-full">
               Back to Home
             </Button>
-          </DialogFooter>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
