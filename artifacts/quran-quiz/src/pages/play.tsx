@@ -718,7 +718,7 @@ export default function PlayGame() {
           {/* Emoji squares share preview */}
           <div className="bg-muted/40 rounded-xl p-3 text-center space-y-1.5">
             <p className="text-xs text-muted-foreground font-medium tracking-wide uppercase">Your round</p>
-            <div className="text-2xl tracking-wider">
+            <div className="flex justify-center gap-0.5 text-2xl">
               {questionResults.map((r, i) => (
                 <span key={i}>{r ? "🟩" : "🟥"}</span>
               ))}
