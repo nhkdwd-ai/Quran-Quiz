@@ -3,7 +3,7 @@ import { useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Play, Pause, SkipForward, Loader2, CheckCircle2, XCircle,
-  AlertCircle, Lightbulb, Volume2, MapPin, BookOpen,
+  AlertCircle, Lightbulb, Volume2, MapPin, BookOpen, Share2, Sparkles,
 } from "lucide-react";
 import {
   getSurahs, getRandomAyahAudio, getAyahText, proxiedAudioUrl,
@@ -12,6 +12,7 @@ import {
   type Surah, type AyahResponse, type Difficulty, type JuzFilter,
 } from "@/lib/quran-api";
 import { recordReadingSession, recordActivityDay } from "@/hooks/useQFUser";
+import { useXP, getXPProgress } from "@/hooks/useXP";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -77,6 +78,15 @@ export default function PlayGame() {
   const [moreVerseLoading, setMoreVerseLoading] = useState(false);
   const [nextAyahNum, setNextAyahNum] = useState<number | null>(null);
 
+  // Per-game question result tracking (for share card)
+  const [questionResults, setQuestionResults] = useState<boolean[]>([]);
+  // XP state for game-over screen
+  const [xpGain, setXpGain] = useState(0);
+  const [leveledUp, setLeveledUp] = useState(false);
+  const [newLevel, setNewLevel] = useState(1);
+  const [shareCopied, setShareCopied] = useState(false);
+
+  const { xp, addXP, level, levelName, progress } = useXP();
   const createScore = useCreateScore();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const surahsRef = useRef<Surah[]>([]);
@@ -296,6 +306,8 @@ export default function PlayGame() {
     setIsAnswered(true);
 
     const correct = optionId === currentQuestion.correctOptionId;
+    setQuestionResults(prev => [...prev, correct]);
+
     if (correct) {
       const basePoints = mode === "both" ? 20 : 10;
       const hintPenalty = (hintJuzUsed ? HINT_COST : 0) + (hintMakkiUsed ? HINT_COST : 0);
@@ -311,6 +323,58 @@ export default function PlayGame() {
     const ayahNum = currentQuestion.ayah.number;
     playedVersesRef.current.push({ surah: surahNum, ayah: ayahNum });
     recordReadingSession(surahNum, ayahNum);
+  };
+
+  // Award XP when game ends
+  useEffect(() => {
+    if (!isGameOver || score === 0) return;
+    const result = addXP(score);
+    setXpGain(score);
+    setLeveledUp(result.leveledUp);
+    setNewLevel(result.newLevel);
+  }, [isGameOver]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const MODE_SHARE_LABELS: Record<GameMode, string> = {
+    surah: "Guess Surah",
+    reciter: "Guess Reciter",
+    both: "Guess Both",
+    continue: "Continue Ayah",
+  };
+
+  const DIFF_SHARE_LABELS: Record<string, string> = {
+    easy: "Easy", normal: "Normal", hard: "Hafiz Mode",
+  };
+
+  const generateShareText = () => {
+    const squares = questionResults.map(r => r ? "🟩" : "🟥").join("");
+    const accuracy = Math.round((correctCount / TOTAL_QUESTIONS) * 100);
+    const modeLabel = MODE_SHARE_LABELS[mode] ?? mode;
+    const diffLabel = DIFF_SHARE_LABELS[difficulty] ?? difficulty;
+    return [
+      `QuranQuiz 🕌 | ${modeLabel} | ${diffLabel}`,
+      squares,
+      `Score: ${score}pts · ${correctCount}/${TOTAL_QUESTIONS} correct · ${accuracy}% accuracy`,
+      `${window.location.origin}`,
+    ].join("\n");
+  };
+
+  const handleShare = async () => {
+    const text = generateShareText();
+    try {
+      await navigator.clipboard.writeText(text);
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 2500);
+    } catch {
+      // Fallback for browsers that block clipboard
+      const el = document.createElement("textarea");
+      el.value = text;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand("copy");
+      document.body.removeChild(el);
+      setShareCopied(true);
+      setTimeout(() => setShareCopied(false), 2500);
+    }
   };
 
   const handleHintJuz = () => {
@@ -650,7 +714,51 @@ export default function PlayGame() {
               <br />({correctCount} out of {TOTAL_QUESTIONS} correct)
             </DialogDescription>
           </DialogHeader>
-          <div className="py-4 space-y-2">
+
+          {/* Emoji squares share preview */}
+          <div className="bg-muted/40 rounded-xl p-3 text-center space-y-1.5">
+            <p className="text-xs text-muted-foreground font-medium tracking-wide uppercase">Your round</p>
+            <div className="text-2xl tracking-wider">
+              {questionResults.map((r, i) => (
+                <span key={i}>{r ? "🟩" : "🟥"}</span>
+              ))}
+            </div>
+          </div>
+
+          {/* XP gain */}
+          {xpGain > 0 && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="flex flex-col gap-2"
+            >
+              <div className="flex items-center justify-between bg-yellow-500/10 border border-yellow-500/20 rounded-xl px-4 py-2.5">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-yellow-500" />
+                  <span className="text-sm font-semibold text-yellow-600 dark:text-yellow-400">
+                    +{xpGain} XP earned
+                  </span>
+                  {leveledUp && (
+                    <span className="text-xs bg-yellow-500 text-white rounded-full px-2 py-0.5 font-bold">
+                      Level Up! → Lv.{newLevel}
+                    </span>
+                  )}
+                </div>
+                <span className="text-xs text-muted-foreground">Lv.{level} {levelName}</span>
+              </div>
+              {/* XP progress bar */}
+              <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                <motion.div
+                  initial={{ width: 0 }}
+                  animate={{ width: `${progress.percent}%` }}
+                  transition={{ duration: 0.8, ease: "easeOut" }}
+                  className="h-full bg-gradient-to-r from-yellow-500 to-primary rounded-full"
+                />
+              </div>
+            </motion.div>
+          )}
+
+          <div className="py-2 space-y-2">
             <Label htmlFor="player-name">Enter your name to save score</Label>
             <Input
               id="player-name"
@@ -666,6 +774,10 @@ export default function PlayGame() {
             <Button onClick={submitScore} disabled={!playerName.trim() || createScore.isPending} className="w-full">
               {createScore.isPending && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
               Save Score to Leaderboard
+            </Button>
+            <Button variant="outline" onClick={handleShare} className="w-full gap-2">
+              <Share2 className="w-4 h-4" />
+              {shareCopied ? "Copied to clipboard!" : "Share Result"}
             </Button>
             <Button variant="ghost" onClick={() => setLocation("/")} className="w-full">
               Back to Home

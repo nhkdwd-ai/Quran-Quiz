@@ -4,6 +4,7 @@ import { Moon, Sun, BookOpen, Trophy, BarChart2 } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import UserBadge from "@/components/UserBadge";
+import XPBadge from "@/components/XPBadge";
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
@@ -40,6 +41,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             </Link>
 
             <div className="w-px h-6 bg-border mx-1 sm:mx-2"></div>
+            <XPBadge />
             <UserBadge />
 
             {mounted && (
