@@ -87,6 +87,8 @@ export default function PlayGame() {
   const genIdRef = useRef(0);
   // Ensure init only ever fires once
   const initDoneRef = useRef(false);
+  // Prevent handleNext from firing concurrently (double-tap / fast click)
+  const isTransitioningRef = useRef(false);
 
   useEffect(() => { surahsRef.current = surahs; }, [surahs]);
 
@@ -352,18 +354,25 @@ export default function PlayGame() {
   };
 
   const handleNext = async () => {
-    const nextNum = questionNumber + 1;
-    if (nextNum < TOTAL_QUESTIONS) {
-      setQuestionNumber(nextNum);
-      await generateQuestion(surahsRef.current);
-    } else {
-      const seconds = Math.round((Date.now() - gameStartTimeRef.current) / 1000);
-      const verses = playedVersesRef.current;
-      if (verses.length > 0) {
-        const ranges = verses.map(v => `${v.surah}:${v.ayah}-${v.surah}:${v.ayah}`).join(",");
-        recordActivityDay(Math.max(seconds, 60), ranges);
+    // Prevent double-fire (double-tap, fast click, concurrent async calls)
+    if (isTransitioningRef.current) return;
+    isTransitioningRef.current = true;
+    try {
+      const nextNum = questionNumber + 1;
+      if (nextNum < TOTAL_QUESTIONS) {
+        setQuestionNumber(nextNum);
+        await generateQuestion(surahsRef.current);
+      } else {
+        const seconds = Math.round((Date.now() - gameStartTimeRef.current) / 1000);
+        const verses = playedVersesRef.current;
+        if (verses.length > 0) {
+          const ranges = verses.map(v => `${v.surah}:${v.ayah}-${v.surah}:${v.ayah}`).join(",");
+          recordActivityDay(Math.max(seconds, 60), ranges);
+        }
+        setIsGameOver(true);
       }
-      setIsGameOver(true);
+    } finally {
+      isTransitioningRef.current = false;
     }
   };
 
