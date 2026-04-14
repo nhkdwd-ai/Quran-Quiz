@@ -757,19 +757,19 @@ export default function PlayGame() {
 
       {/* Game Over Dialog */}
       <Dialog open={isGameOver} onOpenChange={() => {}}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-2xl text-center">Round Complete!</DialogTitle>
-            <DialogDescription className="text-center pt-2">
-              You scored <span className="font-bold text-primary text-xl">{score}</span> points
-              <br />({correctCount} out of {TOTAL_QUESTIONS} correct)
+        <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto flex flex-col gap-3 p-5">
+          <DialogHeader className="pb-0">
+            <DialogTitle className="text-xl text-center">Round Complete!</DialogTitle>
+            <DialogDescription className="text-center pt-1">
+              You scored <span className="font-bold text-primary text-lg">{score}</span> points
+              {" "}({correctCount}/{TOTAL_QUESTIONS} correct)
             </DialogDescription>
           </DialogHeader>
 
           {/* Emoji squares share preview */}
-          <div className="bg-muted/40 rounded-xl p-3 text-center space-y-1.5">
+          <div className="bg-muted/40 rounded-xl p-2.5 text-center space-y-1">
             <p className="text-xs text-muted-foreground font-medium tracking-wide uppercase">Your round</p>
-            <div className="flex justify-center gap-0.5 text-2xl">
+            <div className="flex justify-center gap-0.5 text-xl">
               {questionResults.map((r, i) => (
                 <span key={i}>{r ? "🟩" : "🟥"}</span>
               ))}
@@ -781,11 +781,11 @@ export default function PlayGame() {
             <motion.div
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
-              className="flex flex-col gap-2"
+              className="flex flex-col gap-1.5"
             >
-              <div className="flex items-center justify-between bg-yellow-500/10 border border-yellow-500/20 rounded-xl px-4 py-2.5">
+              <div className="flex items-center justify-between bg-yellow-500/10 border border-yellow-500/20 rounded-xl px-3 py-2">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-yellow-500" />
+                  <Sparkles className="w-4 h-4 text-yellow-500 flex-shrink-0" />
                   <span className="text-sm font-semibold text-yellow-600 dark:text-yellow-400">
                     +{xpGain} XP earned
                   </span>
@@ -795,9 +795,8 @@ export default function PlayGame() {
                     </span>
                   )}
                 </div>
-                <span className="text-xs text-muted-foreground">Lv.{level} {levelName}</span>
+                <span className="text-xs text-muted-foreground whitespace-nowrap ml-2">Lv.{level} {levelName}</span>
               </div>
-              {/* XP progress bar */}
               <div className="h-1.5 bg-muted rounded-full overflow-hidden">
                 <motion.div
                   initial={{ width: 0 }}
@@ -809,19 +808,18 @@ export default function PlayGame() {
             </motion.div>
           )}
 
-          <div className="py-2 space-y-2">
-            <Label htmlFor="player-name">Enter your name to save score</Label>
+          <div className="space-y-1.5">
+            <Label htmlFor="player-name" className="text-sm">Enter your name to save score</Label>
             <Input
               id="player-name"
               placeholder="Your Name"
               value={playerName}
               onChange={e => setPlayerName(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter") submitScore(); }}
-              className="text-lg"
               autoFocus
             />
           </div>
-          <DialogFooter className="flex-col gap-2">
+          <DialogFooter className="flex-col gap-2 mt-0">
             <Button onClick={submitScore} disabled={!playerName.trim() || createScore.isPending} className="w-full">
               {createScore.isPending && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
               Save Score to Leaderboard
