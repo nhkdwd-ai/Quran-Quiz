@@ -194,3 +194,85 @@ export function markDailyChallengeAsDone(): void {
     localStorage.setItem(`quranquiz_daily_${getDailyDateSeed()}`, "done");
   } catch {}
 }
+
+// ─── Streak tracking ───────────────────────────────────────────────────────
+
+function todayStr(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function yesterdayStr(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export function getStreak(): number {
+  try {
+    const raw = localStorage.getItem("quranquiz_streak");
+    if (!raw) return 0;
+    const data = JSON.parse(raw) as { count: number; lastPlayed: string };
+    if (data.lastPlayed === todayStr() || data.lastPlayed === yesterdayStr()) return data.count;
+    return 0;
+  } catch { return 0; }
+}
+
+/** Call when a game session completes. Returns the new streak count. */
+export function updateStreak(): number {
+  try {
+    const today = todayStr();
+    const raw = localStorage.getItem("quranquiz_streak");
+    let count = 1;
+    if (raw) {
+      const data = JSON.parse(raw) as { count: number; lastPlayed: string };
+      if (data.lastPlayed === today) return data.count;
+      if (data.lastPlayed === yesterdayStr()) count = data.count + 1;
+    }
+    localStorage.setItem("quranquiz_streak", JSON.stringify({ count, lastPlayed: today }));
+    return count;
+  } catch { return 1; }
+}
+
+// ─── Mistake / weak-spot tracking ────────────────────────────────────────────
+
+export function getMistakes(): Record<number, number> {
+  try {
+    const raw = localStorage.getItem("quranquiz_mistakes");
+    return raw ? (JSON.parse(raw) as Record<number, number>) : {};
+  } catch { return {}; }
+}
+
+export function recordMistake(surahNum: number): void {
+  try {
+    const m = getMistakes();
+    m[surahNum] = (m[surahNum] ?? 0) + 1;
+    localStorage.setItem("quranquiz_mistakes", JSON.stringify(m));
+  } catch {}
+}
+
+export function reduceMistake(surahNum: number): void {
+  try {
+    const m = getMistakes();
+    if (!m[surahNum]) return;
+    m[surahNum]--;
+    if (m[surahNum] <= 0) delete m[surahNum];
+    localStorage.setItem("quranquiz_mistakes", JSON.stringify(m));
+  } catch {}
+}
+
+/** Returns top-N surahs by mistake count, enriched with surah metadata */
+export function getTopMistakes(
+  surahs: Surah[],
+  topN = 6,
+): Array<{ surah: Surah; times: number }> {
+  const m = getMistakes();
+  return Object.entries(m)
+    .filter(([, c]) => c > 0)
+    .sort(([, a], [, b]) => b - a)
+    .slice(0, topN)
+    .flatMap(([numStr, times]) => {
+      const surah = surahs.find(s => s.number === Number(numStr));
+      return surah ? [{ surah, times }] : [];
+    });
+}

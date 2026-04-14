@@ -8,6 +8,7 @@ import {
 import {
   getSurahs, getRandomAyahAudio, getAyahText, proxiedAudioUrl,
   getAyahTranslation, markDailyChallengeAsDone,
+  recordMistake, reduceMistake, getMistakes, updateStreak,
   RECITERS, getRandomInt, getRandomItems, filterSurahsByJuz,
   getRandomSurahWeighted, getSimilarReciters, SURAH_TO_JUZ, CLIP_SECONDS,
   type Surah, type AyahResponse, type Difficulty, type JuzFilter,
@@ -53,6 +54,7 @@ export default function PlayGame() {
   const difficulty = (searchParams.get("difficulty") || "normal") as Difficulty;
   const juzFilter = (searchParams.get("juz") || "all") as JuzFilter;
   const isDaily = searchParams.get("daily") === "true";
+  const isWeak = searchParams.get("weak") === "true";
   const TOTAL_QUESTIONS = isDaily ? 5 : 10;
 
   const [surahs, setSurahs] = useState<Surah[]>([]);
@@ -153,8 +155,16 @@ export default function PlayGame() {
       audioRef.current.src = "";
     }
 
-    const filtered = filterSurahsByJuz(surahsList, juzFilter);
-    const pool = filtered.length > 0 ? filtered : surahsList;
+    // In weak mode, restrict pool to surahs the user has previously got wrong
+    let pool: Surah[];
+    if (isWeak) {
+      const mistakes = getMistakes();
+      const weakSurahs = surahsList.filter(s => (mistakes[s.number] ?? 0) > 0);
+      pool = weakSurahs.length >= 4 ? weakSurahs : surahsList;
+    } else {
+      const filtered = filterSurahsByJuz(surahsList, juzFilter);
+      pool = filtered.length > 0 ? filtered : surahsList;
+    }
 
     let attempts = 0;
     while (attempts < 3) {
@@ -331,6 +341,12 @@ export default function PlayGame() {
     const ayahNum = currentQuestion.ayah.number;
     playedVersesRef.current.push({ surah: surahNum, ayah: ayahNum });
     recordReadingSession(surahNum, ayahNum);
+
+    // Track mistakes for Surah-based modes
+    if (mode === "surah" || mode === "both") {
+      if (correct) reduceMistake(surahNum);
+      else recordMistake(surahNum);
+    }
 
     // Fetch English translation to show in the reveal (fire-and-forget)
     if (mode !== "continue") {
