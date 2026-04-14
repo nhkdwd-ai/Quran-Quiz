@@ -467,7 +467,7 @@ export default function PlayGame() {
             <div className="h-full bg-primary transition-all duration-100 ease-linear" style={{ width: `${audioProgress}%` }} />
           </div>
           <p className="text-xs text-muted-foreground">
-            {difficulty === "hard" ? "5 second clip" : isPlaying ? "Playing..." : "Click to play"}
+            {difficulty === "hard" ? "12 second clip" : isPlaying ? "Playing..." : "Click to play"}
           </p>
 
           {mode === "continue" && (
