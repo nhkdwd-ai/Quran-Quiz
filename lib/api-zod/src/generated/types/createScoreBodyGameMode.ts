@@ -13,4 +13,5 @@ export const CreateScoreBodyGameMode = {
   surah: "surah",
   reciter: "reciter",
   both: "both",
+  continue: "continue",
 } as const;

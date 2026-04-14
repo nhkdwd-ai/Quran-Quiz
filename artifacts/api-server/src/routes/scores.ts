@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { desc, eq, avg, max, count, sql } from "drizzle-orm";
+import { desc, eq, and, avg, max, count, sql } from "drizzle-orm";
 import { db, scoresTable } from "@workspace/db";
 import {
   ListScoresQueryParams,
@@ -16,25 +16,18 @@ router.get("/scores", async (req, res): Promise<void> => {
     return;
   }
 
-  const { limit = 20, gameMode } = query.data;
+  const { limit = 20, gameMode, difficulty } = query.data;
 
-  const baseQuery = db
+  const conditions = [];
+  if (gameMode) conditions.push(eq(scoresTable.gameMode, gameMode));
+  if (difficulty) conditions.push(eq(scoresTable.difficulty, difficulty));
+
+  const scores = await db
     .select()
     .from(scoresTable)
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(scoresTable.createdAt))
     .limit(limit);
-
-  let scores;
-  if (gameMode) {
-    scores = await db
-      .select()
-      .from(scoresTable)
-      .where(eq(scoresTable.gameMode, gameMode))
-      .orderBy(desc(scoresTable.createdAt))
-      .limit(limit);
-  } else {
-    scores = await baseQuery;
-  }
 
   res.json(scores.map((s) => ({
     ...s,
@@ -67,23 +60,18 @@ router.get("/leaderboard", async (req, res): Promise<void> => {
     return;
   }
 
-  const { limit = 10, gameMode } = query.data;
+  const { limit = 10, gameMode, difficulty } = query.data;
 
-  let scores;
-  if (gameMode) {
-    scores = await db
-      .select()
-      .from(scoresTable)
-      .where(eq(scoresTable.gameMode, gameMode))
-      .orderBy(desc(scoresTable.score))
-      .limit(limit);
-  } else {
-    scores = await db
-      .select()
-      .from(scoresTable)
-      .orderBy(desc(scoresTable.score))
-      .limit(limit);
-  }
+  const conditions = [];
+  if (gameMode) conditions.push(eq(scoresTable.gameMode, gameMode));
+  if (difficulty) conditions.push(eq(scoresTable.difficulty, difficulty));
+
+  const scores = await db
+    .select()
+    .from(scoresTable)
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
+    .orderBy(desc(scoresTable.score))
+    .limit(limit);
 
   const entries = scores.map((s, index) => ({
     rank: index + 1,
@@ -92,6 +80,7 @@ router.get("/leaderboard", async (req, res): Promise<void> => {
     correctAnswers: s.correctAnswers,
     totalQuestions: s.totalQuestions,
     gameMode: s.gameMode,
+    difficulty: s.difficulty ?? null,
     createdAt: s.createdAt.toISOString(),
   }));
 

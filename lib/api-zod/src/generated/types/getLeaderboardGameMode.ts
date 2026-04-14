@@ -13,4 +13,5 @@ export const GetLeaderboardGameMode = {
   surah: "surah",
   reciter: "reciter",
   both: "both",
+  continue: "continue",
 } as const;

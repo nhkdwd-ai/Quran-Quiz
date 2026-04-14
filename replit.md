@@ -24,12 +24,14 @@ pnpm workspace monorepo using TypeScript. A Quran guessing game called **QuranQu
 
 ## Features
 
-- **Game modes**: Guess the Surah, Guess the Reciter, or Both
+- **Game modes**: Guess the Surah, Guess the Reciter, Guess Both, Continue the Ayah
+- **Difficulty levels**: Easy, Normal, Hafiz Mode (12s clips)
+- **Juz filter**: All, Last 5, Last 10, Last 15, Juz 30 Only
 - **Audio**: Fetches real audio clips from Al-Quran Cloud API (free, no auth)
-- **Leaderboard**: Top scores by game mode
+- **Leaderboard**: Top scores filterable by game mode (4 tabs) and difficulty
 - **Stats**: Overall game statistics
 - **Dark mode**: Toggle with localStorage persistence
-- **Scores**: Submitted to PostgreSQL via REST API
+- **Scores**: Submitted to PostgreSQL via REST API (includes difficulty)
 
 ## Key Commands
 
@@ -42,14 +44,14 @@ pnpm workspace monorepo using TypeScript. A Quran guessing game called **QuranQu
 
 ## DB Schema
 
-- `scores` table: id, player_name, score, total_questions, correct_answers, game_mode (enum: surah/reciter/both), created_at
+- `scores` table: id, player_name, score, total_questions, correct_answers, game_mode (enum: surah/reciter/both/continue), difficulty_level (enum: easy/normal/hard, nullable), created_at
 
 ## API Routes
 
 - `GET /api/healthz` — health check
-- `GET /api/scores` — list recent scores (query: limit, gameMode)
-- `POST /api/scores` — submit a score
-- `GET /api/leaderboard` — top scores (query: gameMode, limit)
+- `GET /api/scores` — list recent scores (query: limit, gameMode, difficulty)
+- `POST /api/scores` — submit a score (body includes optional difficulty)
+- `GET /api/leaderboard` — top scores (query: gameMode, difficulty, limit)
 - `GET /api/stats` — overall game statistics
 
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.

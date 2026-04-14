@@ -391,8 +391,9 @@ export default function PlayGame() {
 
   const submitScore = () => {
     if (!playerName.trim()) return;
+    const difficultyValue = difficulty === "easy" ? "easy" : difficulty === "hard" ? "hard" : "normal";
     createScore.mutate(
-      { data: { playerName: playerName.trim(), score, totalQuestions: TOTAL_QUESTIONS, correctAnswers: correctCount, gameMode: mode as CreateScoreBodyGameMode } },
+      { data: { playerName: playerName.trim(), score, totalQuestions: TOTAL_QUESTIONS, correctAnswers: correctCount, gameMode: mode as CreateScoreBodyGameMode, difficulty: difficultyValue } },
       { onSuccess: () => setLocation("/leaderboard") }
     );
   };

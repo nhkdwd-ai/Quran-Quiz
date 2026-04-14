@@ -22,7 +22,8 @@ export const listScoresQueryLimitDefault = 20;
 
 export const ListScoresQueryParams = zod.object({
   limit: zod.coerce.number().default(listScoresQueryLimitDefault),
-  gameMode: zod.enum(["surah", "reciter", "both"]).optional(),
+  gameMode: zod.enum(["surah", "reciter", "both", "continue"]).optional(),
+  difficulty: zod.enum(["easy", "normal", "hard"]).optional(),
 });
 
 export const ListScoresResponseItem = zod.object({
@@ -31,7 +32,8 @@ export const ListScoresResponseItem = zod.object({
   score: zod.number(),
   totalQuestions: zod.number(),
   correctAnswers: zod.number(),
-  gameMode: zod.enum(["surah", "reciter", "both"]),
+  gameMode: zod.enum(["surah", "reciter", "both", "continue"]),
+  difficulty: zod.enum(["easy", "normal", "hard"]).nullable().optional(),
   createdAt: zod.coerce.date(),
 });
 export const ListScoresResponse = zod.array(ListScoresResponseItem);
@@ -44,7 +46,8 @@ export const CreateScoreBody = zod.object({
   score: zod.number(),
   totalQuestions: zod.number(),
   correctAnswers: zod.number(),
-  gameMode: zod.enum(["surah", "reciter", "both"]),
+  gameMode: zod.enum(["surah", "reciter", "both", "continue"]),
+  difficulty: zod.enum(["easy", "normal", "hard"]).optional(),
 });
 
 /**
@@ -53,7 +56,8 @@ export const CreateScoreBody = zod.object({
 export const getLeaderboardQueryLimitDefault = 10;
 
 export const GetLeaderboardQueryParams = zod.object({
-  gameMode: zod.enum(["surah", "reciter", "both"]).optional(),
+  gameMode: zod.enum(["surah", "reciter", "both", "continue"]).optional(),
+  difficulty: zod.enum(["easy", "normal", "hard"]).optional(),
   limit: zod.coerce.number().default(getLeaderboardQueryLimitDefault),
 });
 
@@ -65,7 +69,8 @@ export const GetLeaderboardResponse = zod.object({
       score: zod.number(),
       correctAnswers: zod.number(),
       totalQuestions: zod.number(),
-      gameMode: zod.enum(["surah", "reciter", "both"]),
+      gameMode: zod.enum(["surah", "reciter", "both", "continue"]),
+      difficulty: zod.enum(["easy", "normal", "hard"]).nullable().optional(),
       createdAt: zod.coerce.date(),
     }),
   ),

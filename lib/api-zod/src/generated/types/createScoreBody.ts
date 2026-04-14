@@ -13,4 +13,5 @@ export interface CreateScoreBody {
   totalQuestions: number;
   correctAnswers: number;
   gameMode: CreateScoreBodyGameMode;
+  difficulty?: "easy" | "normal" | "hard";
 }

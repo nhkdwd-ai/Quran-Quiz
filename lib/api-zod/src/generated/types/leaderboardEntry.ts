@@ -14,5 +14,6 @@ export interface LeaderboardEntry {
   correctAnswers: number;
   totalQuestions: number;
   gameMode: LeaderboardEntryGameMode;
+  difficulty?: "easy" | "normal" | "hard" | null;
   createdAt: Date;
 }

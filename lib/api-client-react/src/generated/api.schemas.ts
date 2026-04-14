@@ -15,6 +15,7 @@ export const ScoreGameMode = {
   surah: "surah",
   reciter: "reciter",
   both: "both",
+  continue: "continue",
 } as const;
 
 export interface Score {
@@ -24,6 +25,7 @@ export interface Score {
   totalQuestions: number;
   correctAnswers: number;
   gameMode: ScoreGameMode;
+  difficulty?: "easy" | "normal" | "hard" | null;
   createdAt: string;
 }
 
@@ -34,6 +36,7 @@ export const CreateScoreBodyGameMode = {
   surah: "surah",
   reciter: "reciter",
   both: "both",
+  continue: "continue",
 } as const;
 
 export interface CreateScoreBody {
@@ -42,6 +45,7 @@ export interface CreateScoreBody {
   totalQuestions: number;
   correctAnswers: number;
   gameMode: CreateScoreBodyGameMode;
+  difficulty?: "easy" | "normal" | "hard";
 }
 
 export type LeaderboardEntryGameMode =
@@ -51,6 +55,7 @@ export const LeaderboardEntryGameMode = {
   surah: "surah",
   reciter: "reciter",
   both: "both",
+  continue: "continue",
 } as const;
 
 export interface LeaderboardEntry {
@@ -60,6 +65,7 @@ export interface LeaderboardEntry {
   correctAnswers: number;
   totalQuestions: number;
   gameMode: LeaderboardEntryGameMode;
+  difficulty?: "easy" | "normal" | "hard" | null;
   createdAt: string;
 }
 
@@ -79,6 +85,7 @@ export interface GameStats {
 export type ListScoresParams = {
   limit?: number;
   gameMode?: ListScoresGameMode;
+  difficulty?: "easy" | "normal" | "hard";
 };
 
 export type ListScoresGameMode =
@@ -88,10 +95,12 @@ export const ListScoresGameMode = {
   surah: "surah",
   reciter: "reciter",
   both: "both",
+  continue: "continue",
 } as const;
 
 export type GetLeaderboardParams = {
   gameMode?: GetLeaderboardGameMode;
+  difficulty?: "easy" | "normal" | "hard";
   limit?: number;
 };
 
@@ -102,4 +111,5 @@ export const GetLeaderboardGameMode = {
   surah: "surah",
   reciter: "reciter",
   both: "both",
+  continue: "continue",
 } as const;

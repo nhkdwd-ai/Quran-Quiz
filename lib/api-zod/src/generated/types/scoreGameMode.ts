@@ -12,4 +12,5 @@ export const ScoreGameMode = {
   surah: "surah",
   reciter: "reciter",
   both: "both",
+  continue: "continue",
 } as const;

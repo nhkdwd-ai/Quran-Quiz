@@ -9,5 +9,6 @@ import type { GetLeaderboardGameMode } from "./getLeaderboardGameMode";
 
 export type GetLeaderboardParams = {
   gameMode?: GetLeaderboardGameMode;
+  difficulty?: "easy" | "normal" | "hard";
   limit?: number;
 };

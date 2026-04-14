@@ -44,7 +44,12 @@ paths:
           in: query
           schema:
             type: string
-            enum: [surah, reciter, both]
+            enum: [surah, reciter, both, continue]
+        - name: difficulty
+          in: query
+          schema:
+            type: string
+            enum: [easy, normal, hard]
       responses:
         "200":
           description: List of scores
@@ -82,7 +87,12 @@ paths:
           in: query
           schema:
             type: string
-            enum: [surah, reciter, both]
+            enum: [surah, reciter, both, continue]
+        - name: difficulty
+          in: query
+          schema:
+            type: string
+            enum: [easy, normal, hard]
         - name: limit
           in: query
           schema:
@@ -134,7 +144,11 @@ components:
           type: integer
         gameMode:
           type: string
-          enum: [surah, reciter, both]
+          enum: [surah, reciter, both, continue]
+        difficulty:
+          type: string
+          enum: [easy, normal, hard]
+          nullable: true
         createdAt:
           type: string
           format: date-time
@@ -160,7 +174,10 @@ components:
           type: integer
         gameMode:
           type: string
-          enum: [surah, reciter, both]
+          enum: [surah, reciter, both, continue]
+        difficulty:
+          type: string
+          enum: [easy, normal, hard]
       required:
         - playerName
         - score
@@ -183,7 +200,11 @@ components:
           type: integer
         gameMode:
           type: string
-          enum: [surah, reciter, both]
+          enum: [surah, reciter, both, continue]
+        difficulty:
+          type: string
+          enum: [easy, normal, hard]
+          nullable: true
         createdAt:
           type: string
           format: date-time

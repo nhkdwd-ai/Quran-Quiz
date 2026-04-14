@@ -13,4 +13,5 @@ export const ListScoresGameMode = {
   surah: "surah",
   reciter: "reciter",
   both: "both",
+  continue: "continue",
 } as const;

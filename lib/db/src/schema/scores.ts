@@ -2,7 +2,8 @@ import { pgTable, text, serial, integer, timestamp, pgEnum } from "drizzle-orm/p
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
-export const gameModeEnum = pgEnum("game_mode", ["surah", "reciter", "both"]);
+export const gameModeEnum = pgEnum("game_mode", ["surah", "reciter", "both", "continue"]);
+export const difficultyEnum = pgEnum("difficulty_level", ["easy", "normal", "hard"]);
 
 export const scoresTable = pgTable("scores", {
   id: serial("id").primaryKey(),
@@ -11,6 +12,7 @@ export const scoresTable = pgTable("scores", {
   totalQuestions: integer("total_questions").notNull(),
   correctAnswers: integer("correct_answers").notNull(),
   gameMode: gameModeEnum("game_mode").notNull(),
+  difficulty: difficultyEnum("difficulty_level"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

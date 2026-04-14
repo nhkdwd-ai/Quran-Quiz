@@ -10,4 +10,5 @@ import type { ListScoresGameMode } from "./listScoresGameMode";
 export type ListScoresParams = {
   limit?: number;
   gameMode?: ListScoresGameMode;
+  difficulty?: "easy" | "normal" | "hard";
 };

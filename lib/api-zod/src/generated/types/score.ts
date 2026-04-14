@@ -14,5 +14,6 @@ export interface Score {
   totalQuestions: number;
   correctAnswers: number;
   gameMode: ScoreGameMode;
+  difficulty?: "easy" | "normal" | "hard" | null;
   createdAt: Date;
 }
