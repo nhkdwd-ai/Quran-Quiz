@@ -797,7 +797,7 @@ export default function PlayGame() {
       </AnimatePresence>
 
       {/* Game Over Dialog */}
-      <Dialog open={isGameOver} onOpenChange={() => {}}>
+      <Dialog open={isGameOver} onOpenChange={(open) => { if (!open) setLocation("/"); }}>
         <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto flex flex-col gap-3 p-5">
           <DialogHeader className="pb-0">
             <DialogTitle className="text-xl text-center">Round Complete!</DialogTitle>
