@@ -55,10 +55,11 @@ const modes = [
   },
 ];
 
-const difficulties: { id: Difficulty; label: string; description: string }[] = [
-  { id: "easy",   label: "Easy",       description: "Full clips · Last 5 Juz" },
-  { id: "normal", label: "Normal",     description: "Full clips · All Surahs" },
-  { id: "hard",   label: "Hafiz Mode", description: "10s clips · All Surahs" },
+const difficulties: { id: Difficulty; label: string; description: string; badge?: string }[] = [
+  { id: "easy",    label: "Easy",       description: "Full clips · Last 5 Juz" },
+  { id: "normal",  label: "Normal",     description: "Full clips · All Surahs" },
+  { id: "hard",    label: "Hafiz Mode", description: "10s clips · All Surahs" },
+  { id: "heardle", label: "Heardle",    description: "2s → reveal more · All Surahs", badge: "NEW" },
 ];
 
 const juzOptions: { id: JuzFilter; label: string }[] = [
@@ -320,7 +321,14 @@ export default function Home() {
                     : "border-border hover:border-primary/40 text-muted-foreground"
                 }`}
               >
-                <span>{d.label}</span>
+                <span className="flex items-center gap-1.5">
+                  {d.label}
+                  {d.badge && (
+                    <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-500 border border-emerald-500/30">
+                      {d.badge}
+                    </span>
+                  )}
+                </span>
                 <span className="block text-xs font-normal opacity-70">{d.description}</span>
               </button>
             ))}
