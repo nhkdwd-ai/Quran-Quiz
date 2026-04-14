@@ -136,6 +136,24 @@ export function getRandomItems<T>(arr: T[], count: number): T[] {
   return shuffled.slice(0, count);
 }
 
+/**
+ * Pick a random surah with equal Juz weighting — picks a random Juz first,
+ * then a random surah within it. Prevents Juz 30 (37 surahs) from dominating.
+ */
+export function getRandomSurahWeighted(surahs: Surah[]): Surah {
+  // Group surahs by Juz
+  const byJuz: Record<number, Surah[]> = {};
+  for (const s of surahs) {
+    const juz = SURAH_TO_JUZ[s.number] ?? 1;
+    if (!byJuz[juz]) byJuz[juz] = [];
+    byJuz[juz].push(s);
+  }
+  const juzKeys = Object.keys(byJuz);
+  const randomJuz = juzKeys[getRandomInt(0, juzKeys.length - 1)];
+  const pool = byJuz[Number(randomJuz)];
+  return pool[getRandomInt(0, pool.length - 1)];
+}
+
 /** Return reciters from the same "similar sound" group as the given reciter */
 export function getSimilarReciters(reciterId: string) {
   const group = SIMILAR_RECITER_GROUPS.find(g => g.includes(reciterId)) ?? [];

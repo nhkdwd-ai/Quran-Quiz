@@ -8,7 +8,7 @@ import {
 import {
   getSurahs, getRandomAyahAudio, getAyahText, proxiedAudioUrl,
   RECITERS, getRandomInt, getRandomItems, filterSurahsByJuz,
-  getSimilarReciters, SURAH_TO_JUZ, CLIP_SECONDS,
+  getRandomSurahWeighted, getSimilarReciters, SURAH_TO_JUZ, CLIP_SECONDS,
   type Surah, type AyahResponse, type Difficulty, type JuzFilter,
 } from "@/lib/quran-api";
 import { recordReadingSession, recordActivityDay } from "@/hooks/useQFUser";
@@ -132,7 +132,7 @@ export default function PlayGame() {
     let attempts = 0;
     while (attempts < 3) {
       try {
-        const targetSurah = pool[getRandomInt(0, pool.length - 1)];
+        const targetSurah = getRandomSurahWeighted(pool);
         const maxAyah = Math.min(targetSurah.numberOfAyahs, mode === "continue" ? targetSurah.numberOfAyahs - 1 : targetSurah.numberOfAyahs);
         const targetAyahNum = getRandomInt(1, Math.min(maxAyah, 20));
         const targetReciter = RECITERS[getRandomInt(0, RECITERS.length - 1)];
@@ -172,7 +172,7 @@ export default function PlayGame() {
           const strategies = [
             // Same reciter, different surah
             () => {
-              const wS = pool[getRandomInt(0, pool.length - 1)];
+              const wS = getRandomSurahWeighted(pool);
               return { surah: wS, reciter: targetReciter };
             },
             // Same surah, different reciter (prefer similar-sounding)
@@ -183,7 +183,7 @@ export default function PlayGame() {
             },
             // Fully random
             () => {
-              const wS = pool[getRandomInt(0, pool.length - 1)];
+              const wS = getRandomSurahWeighted(pool);
               const wR = RECITERS[getRandomInt(0, RECITERS.length - 1)];
               return { surah: wS, reciter: wR };
             },
@@ -218,7 +218,7 @@ export default function PlayGame() {
           while (wrongTexts.length < 3 && tries2 < 10) {
             tries2++;
             try {
-              const wS = pool.filter(s => s.number !== targetSurah.number)[getRandomInt(0, pool.length - 2)];
+              const wS = getRandomSurahWeighted(pool.filter(s => s.number !== targetSurah.number));
               const wA = getRandomInt(1, Math.min(wS.numberOfAyahs, 20));
               const wId = `${wS.number}:${wA}`;
               if (!usedIds2.has(wId)) {
