@@ -1,14 +1,15 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { useLocation } from "wouter";
-import { BookOpen, Mic2, Layers, BookMarked, ChevronRight, CalendarDays, CheckCircle2, Flame, Zap, Target } from "lucide-react";
+import { BookOpen, Mic2, Layers, BookMarked, ChevronRight, CalendarDays, CheckCircle2, Flame, Zap, Target, Play, Pause, Loader2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   isDailyChallengeDone, getStreak, getTopMistakes, getSurahs,
   getPersonalStats, getUnlockedAchievements, ACHIEVEMENTS,
-  type Surah, type PersonalStats, type Difficulty, type JuzFilter,
+  getDailyAyahInfo, getAyahDetails,
+  type Surah, type PersonalStats, type Difficulty, type JuzFilter, type AyahDetails,
 } from "@/lib/quran-api";
 
 const modes = [
@@ -101,6 +102,13 @@ export default function Home() {
   const [stats, setStats] = useState<PersonalStats>({ gamesPlayed: 0, bestScore: 0, totalCorrect: 0, totalQuestions: 0 });
   const [unlockedIds, setUnlockedIds] = useState<Set<string>>(new Set());
 
+  // Ayah of the Day
+  const [dailyAyah, setDailyAyah] = useState<AyahDetails | null>(null);
+  const [ayahLoading, setAyahLoading] = useState(true);
+  const [ayahPlaying, setAyahPlaying] = useState(false);
+  const ayahAudioRef = useRef<HTMLAudioElement | null>(null);
+  const dailyAyahInfo = getDailyAyahInfo();
+
   useEffect(() => {
     setDailyDone(isDailyChallengeDone());
     setStreak(getStreak());
@@ -109,7 +117,21 @@ export default function Home() {
     getSurahs().then(surahs => {
       setWeakSpots(getTopMistakes(surahs, 6));
     }).catch(() => {});
+    getAyahDetails(dailyAyahInfo.surah, dailyAyahInfo.ayah).then(d => {
+      setDailyAyah(d);
+      setAyahLoading(false);
+    }).catch(() => setAyahLoading(false));
   }, []);
+
+  const toggleAyahAudio = () => {
+    if (!ayahAudioRef.current || !dailyAyah) return;
+    if (ayahPlaying) {
+      ayahAudioRef.current.pause();
+    } else {
+      ayahAudioRef.current.src = dailyAyah.audioUrl;
+      ayahAudioRef.current.play().catch(() => {});
+    }
+  };
 
   const handlePlay = (modeId: string) => {
     const effectiveJuz = difficulty === "easy" && juzFilter === "all" ? "last5" : juzFilter;
@@ -223,6 +245,79 @@ export default function Home() {
           </div>
         </motion.div>
       )}
+
+      {/* Ayah of the Day */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.16 }}
+        className="w-full max-w-4xl mb-5"
+      >
+        <div className="relative overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/10 via-card/80 to-card/60 p-5">
+          <div className="absolute inset-0 pointer-events-none opacity-5" style={{ backgroundImage: "radial-gradient(circle at 80% 20%, var(--primary) 0%, transparent 60%)" }} />
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <span className="text-lg">📖</span>
+              <p className="text-xs font-semibold uppercase tracking-wider text-primary">Ayah of the Day</p>
+            </div>
+            <Badge variant="outline" className="text-xs border-primary/30 text-primary/80">
+              {dailyAyah?.surahEnglishName ?? `Surah ${dailyAyahInfo.surah}`} · {dailyAyahInfo.ayah}
+            </Badge>
+          </div>
+
+          {ayahLoading ? (
+            <div className="flex items-center justify-center py-8 gap-2 text-muted-foreground">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span className="text-sm">Loading today's ayah…</span>
+            </div>
+          ) : dailyAyah ? (
+            <div className="space-y-3">
+              {/* Theme badge */}
+              <p className="text-xs text-muted-foreground italic">{dailyAyahInfo.theme}</p>
+
+              {/* Arabic text */}
+              <p
+                dir="rtl"
+                lang="ar"
+                className="text-2xl leading-loose text-foreground font-medium text-right"
+                style={{ fontFamily: "'Amiri', 'Noto Naskh Arabic', serif" }}
+              >
+                {dailyAyah.arabicText}
+              </p>
+
+              {/* Translation */}
+              <p className="text-sm text-muted-foreground italic leading-relaxed border-l-2 border-primary/30 pl-3">
+                "{dailyAyah.translation}"
+              </p>
+
+              {/* Actions row */}
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  onClick={toggleAyahAudio}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-primary/30 bg-primary/5 hover:bg-primary/10 text-primary transition-all"
+                >
+                  {ayahPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  {ayahPlaying ? "Pause" : "Listen"}
+                </button>
+                <button
+                  onClick={() => setLocation(`/play?mode=surah&difficulty=${difficulty}&juz=all`)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-border hover:border-primary/40 text-muted-foreground hover:text-foreground transition-all"
+                >
+                  Quiz on {dailyAyah.surahEnglishName}
+                </button>
+                <audio
+                  ref={ayahAudioRef}
+                  onPlay={() => setAyahPlaying(true)}
+                  onPause={() => setAyahPlaying(false)}
+                  onEnded={() => setAyahPlaying(false)}
+                />
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground py-4 text-center">Could not load today's ayah.</p>
+          )}
+        </div>
+      </motion.div>
 
       {/* Achievements */}
       <motion.div

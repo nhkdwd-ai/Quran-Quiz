@@ -155,6 +155,124 @@ export function getRandomSurahWeighted(surahs: Surah[]): Surah {
   return pool[getRandomInt(0, pool.length - 1)];
 }
 
+// ─── Seeded RNG (mulberry32) ──────────────────────────────────────────────────
+
+function mulberry32(seed: number): () => number {
+  let s = seed;
+  return () => {
+    s |= 0; s = (s + 0x6D2B79F5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hashStr(str: string): number {
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = (((h << 5) + h) + str.charCodeAt(i)) | 0;
+  return Math.abs(h) || 1;
+}
+
+export function createSeededRandom(seed: string): () => number {
+  return mulberry32(hashStr(seed));
+}
+
+export function generateChallengeSeed(): string {
+  return Math.random().toString(36).slice(2, 8).toUpperCase();
+}
+
+export function seededInt(min: number, max: number, rng: () => number): number {
+  return Math.floor(rng() * (max - min + 1)) + min;
+}
+
+export function seededItems<T>(arr: T[], count: number, rng: () => number): T[] {
+  const s = [...arr].sort(() => rng() - 0.5);
+  return s.slice(0, Math.min(count, s.length));
+}
+
+export function seededSurahWeighted(surahs: Surah[], rng: () => number): Surah {
+  const byJuz: Record<number, Surah[]> = {};
+  for (const s of surahs) {
+    const j = SURAH_TO_JUZ[s.number] ?? 1;
+    (byJuz[j] ??= []).push(s);
+  }
+  const keys = Object.keys(byJuz);
+  const juz = keys[Math.floor(rng() * keys.length)];
+  const pool = byJuz[Number(juz)];
+  return pool[Math.floor(rng() * pool.length)];
+}
+
+// ─── Daily Ayah ───────────────────────────────────────────────────────────────
+
+const FEATURED_AYAHS = [
+  { surah: 1,   ayah: 1,   theme: "The Opening — Al-Fatiha" },
+  { surah: 2,   ayah: 255, theme: "Ayat al-Kursi — The Throne Verse" },
+  { surah: 2,   ayah: 286, theme: "No burden greater than one can bear" },
+  { surah: 112, ayah: 1,   theme: "Al-Ikhlas — Pure Monotheism" },
+  { surah: 55,  ayah: 13,  theme: "Which of the favors of your Lord will you deny?" },
+  { surah: 94,  ayah: 5,   theme: "With every hardship comes ease" },
+  { surah: 3,   ayah: 173, theme: "Allah is sufficient for us" },
+  { surah: 65,  ayah: 3,   theme: "Whoever relies on Allah — He will suffice him" },
+  { surah: 39,  ayah: 53,  theme: "Do not despair of Allah's mercy" },
+  { surah: 13,  ayah: 28,  theme: "Hearts find rest in the remembrance of Allah" },
+  { surah: 24,  ayah: 35,  theme: "Ayat an-Nur — Light upon Light" },
+  { surah: 2,   ayah: 152, theme: "Remember Me and I will remember you" },
+  { surah: 103, ayah: 2,   theme: "Al-Asr — By Time, mankind is in loss" },
+  { surah: 40,  ayah: 60,  theme: "Call upon Me and I will respond" },
+  { surah: 2,   ayah: 216, theme: "Perhaps you dislike a thing that is good for you" },
+  { surah: 20,  ayah: 114, theme: "My Lord, increase me in knowledge" },
+  { surah: 89,  ayah: 27,  theme: "O tranquil soul, return to your Lord" },
+  { surah: 93,  ayah: 11,  theme: "And of the favor of your Lord, speak" },
+  { surah: 29,  ayah: 45,  theme: "Prayer prevents immorality and wrongdoing" },
+  { surah: 33,  ayah: 56,  theme: "Allah and His angels bless the Prophet ﷺ" },
+  { surah: 57,  ayah: 3,   theme: "He is the First, the Last, the Manifest, the Hidden" },
+  { surah: 18,  ayah: 10,  theme: "The people of the cave — grant us mercy" },
+  { surah: 3,   ayah: 185, theme: "Every soul shall taste death" },
+  { surah: 36,  ayah: 82,  theme: "His command is: Be! And it is" },
+  { surah: 67,  ayah: 1,   theme: "Blessed is He in whose hand is all dominion" },
+  { surah: 56,  ayah: 77,  theme: "Indeed it is a noble Quran" },
+  { surah: 17,  ayah: 44,  theme: "Everything glorifies His praise" },
+  { surah: 21,  ayah: 87,  theme: "The prayer of Prophet Yunus" },
+  { surah: 9,   ayah: 128, theme: "A Messenger from among yourselves" },
+  { surah: 49,  ayah: 13,  theme: "We created you from a male and female" },
+];
+
+export interface DailyAyahInfo { surah: number; ayah: number; theme: string }
+
+export function getDailyAyahInfo(): DailyAyahInfo {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), 0, 0);
+  const dayOfYear = Math.floor((now.getTime() - start.getTime()) / 86400000);
+  return FEATURED_AYAHS[dayOfYear % FEATURED_AYAHS.length];
+}
+
+export interface AyahDetails {
+  arabicText: string;
+  translation: string;
+  surahName: string;
+  surahEnglishName: string;
+  audioUrl: string;
+}
+
+export async function getAyahDetails(surahNum: number, ayahNum: number): Promise<AyahDetails | null> {
+  try {
+    const [aRes, tRes] = await Promise.all([
+      fetch(`https://api.alquran.cloud/v1/ayah/${surahNum}:${ayahNum}/quran-uthmani`),
+      fetch(`https://api.alquran.cloud/v1/ayah/${surahNum}:${ayahNum}/en.sahih`),
+    ]);
+    const [aData, tData] = await Promise.all([aRes.json(), tRes.json()]);
+    if (aData.code !== 200 || tData.code !== 200) return null;
+    const globalNum: number = aData.data.number;
+    return {
+      arabicText: aData.data.text as string,
+      translation: tData.data.text as string,
+      surahName: aData.data.surah.name as string,
+      surahEnglishName: aData.data.surah.englishName as string,
+      audioUrl: proxiedAudioUrl(`https://cdn.islamic.network/quran/audio/128/ar.alafasy/${globalNum}.mp3`),
+    };
+  } catch { return null; }
+}
+
 /** Return reciters from the same "similar sound" group as the given reciter */
 export function getSimilarReciters(reciterId: string) {
   const group = SIMILAR_RECITER_GROUPS.find(g => g.includes(reciterId)) ?? [];

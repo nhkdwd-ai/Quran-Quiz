@@ -12,8 +12,11 @@ import {
   unlockAchievement, recordGameResult, ACHIEVEMENTS,
   RECITERS, getRandomInt, getRandomItems, filterSurahsByJuz,
   getRandomSurahWeighted, getSimilarReciters, SURAH_TO_JUZ, CLIP_SECONDS,
+  createSeededRandom, generateChallengeSeed, seededInt, seededItems, seededSurahWeighted,
   type Surah, type AyahResponse, type Difficulty, type JuzFilter,
 } from "@/lib/quran-api";
+import { toPng } from "html-to-image";
+import ShareCard from "@/components/ShareCard";
 import { recordReadingSession, recordActivityDay } from "@/hooks/useQFUser";
 import { useXP, getXPProgress } from "@/hooks/useXP";
 import { Button } from "@/components/ui/button";
@@ -106,6 +109,12 @@ export default function PlayGame() {
 
   const { xp, addXP, level, levelName, progress } = useXP();
   const createScore = useCreateScore();
+  // Challenge / seed
+  const challengerScore = parseInt(searchParams.get("challengerScore") ?? "0", 10) || 0;
+  const seedRef = useRef<string>(searchParams.get("seed") ?? generateChallengeSeed());
+  const seededRngRef = useRef<() => number>(createSeededRandom(seedRef.current));
+  const shareCardRef = useRef<HTMLDivElement>(null);
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const surahsRef = useRef<Surah[]>([]);
   const gameStartTimeRef = useRef<number>(Date.now());
@@ -195,18 +204,19 @@ export default function PlayGame() {
       pool = filtered.length > 0 ? filtered : surahsList;
     }
 
+    const rng = seededRngRef.current;
     let attempts = 0;
     while (attempts < 3) {
       try {
-        const targetSurah = getRandomSurahWeighted(pool);
+        const targetSurah = seededSurahWeighted(pool, rng);
         const maxAyah = mode === "continue"
           ? targetSurah.numberOfAyahs - 1
           : targetSurah.numberOfAyahs;
         // Hafiz mode: pick from anywhere in the surah (not just opening ayahs)
         // Easy/Normal: cap at ayah 20 so the clip is from a recognisable part
         const ayahCap = difficulty === "hard" ? maxAyah : Math.min(maxAyah, 20);
-        const targetAyahNum = getRandomInt(1, Math.max(1, ayahCap));
-        const targetReciter = RECITERS[getRandomInt(0, RECITERS.length - 1)];
+        const targetAyahNum = seededInt(1, Math.max(1, ayahCap), rng);
+        const targetReciter = RECITERS[seededInt(0, RECITERS.length - 1, rng)];
 
         const ayahData = await getRandomAyahAudio(targetSurah.number, targetAyahNum, targetReciter.id);
         if (!ayahData?.audio) { attempts++; continue; }
@@ -217,10 +227,10 @@ export default function PlayGame() {
 
         if (mode === "surah") {
           correctOptionId = targetSurah.number;
-          const others = getRandomItems(pool.filter(s => s.number !== targetSurah.number), 3);
-          options = getRandomItems([targetSurah, ...others].map(s => ({
+          const others = seededItems(pool.filter(s => s.number !== targetSurah.number), 3, rng);
+          options = seededItems([targetSurah, ...others].map(s => ({
             id: s.number, label: s.englishName, arabicLabel: s.name,
-          })), 4);
+          })), 4, rng);
 
         } else if (mode === "reciter") {
           correctOptionId = targetReciter.id;
@@ -228,10 +238,10 @@ export default function PlayGame() {
           const similar = getSimilarReciters(targetReciter.id);
           const dissimilar = RECITERS.filter(r => r.id !== targetReciter.id && !similar.find(s => s.id === r.id));
           const wrongPool = [...similar, ...dissimilar];
-          const others = getRandomItems(wrongPool, 3);
-          options = getRandomItems([targetReciter, ...others].map(r => ({
+          const others = seededItems(wrongPool, 3, rng);
+          options = seededItems([targetReciter, ...others].map(r => ({
             id: r.id, label: r.name,
-          })), 4);
+          })), 4, rng);
 
         } else if (mode === "both") {
           correctOptionId = `${targetSurah.number}__${targetReciter.id}`;
@@ -243,19 +253,19 @@ export default function PlayGame() {
           const strategies = [
             // Same reciter, different surah
             () => {
-              const wS = getRandomSurahWeighted(pool);
+              const wS = seededSurahWeighted(pool, rng);
               return { surah: wS, reciter: targetReciter };
             },
             // Same surah, different reciter (prefer similar-sounding)
             () => {
               const pool2 = similarReciters.length > 0 ? similarReciters : RECITERS.filter(r => r.id !== targetReciter.id);
-              const wR = pool2[getRandomInt(0, pool2.length - 1)];
+              const wR = pool2[seededInt(0, pool2.length - 1, rng)];
               return { surah: targetSurah, reciter: wR };
             },
             // Fully random
             () => {
-              const wS = getRandomSurahWeighted(pool);
-              const wR = RECITERS[getRandomInt(0, RECITERS.length - 1)];
+              const wS = seededSurahWeighted(pool, rng);
+              const wR = RECITERS[seededInt(0, RECITERS.length - 1, rng)];
               return { surah: wS, reciter: wR };
             },
           ];
@@ -270,11 +280,11 @@ export default function PlayGame() {
               wrongOptions.push({ id: wId, label: `${wS.englishName} — ${wR.name}`, arabicLabel: wS.name });
             }
           }
-          options = getRandomItems([{
+          options = seededItems([{
             id: correctOptionId,
             label: `${targetSurah.englishName} — ${targetReciter.name}`,
             arabicLabel: targetSurah.name,
-          }, ...wrongOptions], 4);
+          }, ...wrongOptions], 4, rng);
 
         } else if (mode === "continue") {
           // Fetch next ayah text as the correct answer
@@ -289,8 +299,8 @@ export default function PlayGame() {
           while (wrongTexts.length < 3 && tries2 < 10) {
             tries2++;
             try {
-              const wS = getRandomSurahWeighted(pool.filter(s => s.number !== targetSurah.number));
-              const wA = getRandomInt(1, Math.min(wS.numberOfAyahs, 20));
+              const wS = seededSurahWeighted(pool.filter(s => s.number !== targetSurah.number), rng);
+              const wA = seededInt(1, Math.min(wS.numberOfAyahs, 20), rng);
               const wId = `${wS.number}:${wA}`;
               if (!usedIds2.has(wId)) {
                 usedIds2.add(wId);
@@ -299,9 +309,9 @@ export default function PlayGame() {
               }
             } catch { /* skip */ }
           }
-          options = getRandomItems([{
+          options = seededItems([{
             id: correctOptionId, label: nextAyah.text,
-          }, ...wrongTexts], 4);
+          }, ...wrongTexts], 4, rng);
         }
 
         // Guard: if another generateQuestion call started after us, discard this result
@@ -437,6 +447,40 @@ export default function PlayGame() {
       document.body.removeChild(el);
       setShareCopied(true);
       setTimeout(() => setShareCopied(false), 2500);
+    }
+  };
+
+  // Challenge a Friend
+  const challengeUrl = `${window.location.origin}/play?mode=${mode}&difficulty=${difficulty}&juz=${juzFilter}&seed=${seedRef.current}&challengerScore=${score}`;
+
+  const [challengeCopied, setChallengeCopied] = useState(false);
+  const handleChallengeShare = async () => {
+    try {
+      await navigator.clipboard.writeText(challengeUrl);
+    } catch {
+      const el = document.createElement("textarea");
+      el.value = challengeUrl;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand("copy");
+      document.body.removeChild(el);
+    }
+    setChallengeCopied(true);
+    setTimeout(() => setChallengeCopied(false), 2500);
+  };
+
+  const [cardDownloading, setCardDownloading] = useState(false);
+  const handleDownloadCard = async () => {
+    if (!shareCardRef.current) return;
+    setCardDownloading(true);
+    try {
+      const dataUrl = await toPng(shareCardRef.current, { cacheBust: true, pixelRatio: 2 });
+      const link = document.createElement("a");
+      link.download = "quranquiz-result.png";
+      link.href = dataUrl;
+      link.click();
+    } catch { /* silent */ } finally {
+      setCardDownloading(false);
     }
   };
 
@@ -877,14 +921,43 @@ export default function PlayGame() {
             </DialogDescription>
           </DialogHeader>
 
-          {/* Emoji squares share preview */}
-          <div className="bg-muted/40 rounded-xl p-2.5 text-center space-y-1">
-            <p className="text-xs text-muted-foreground font-medium tracking-wide uppercase">Your round</p>
-            <div className="flex justify-center gap-0.5 text-xl">
-              {questionResults.map((r, i) => (
-                <span key={i}>{r ? "🟩" : "🟥"}</span>
-              ))}
+          {/* Challenger comparison banner */}
+          {challengerScore > 0 && (
+            <div className={`rounded-xl p-3 text-center border ${score > challengerScore ? "bg-emerald-500/10 border-emerald-500/30" : score === challengerScore ? "bg-yellow-500/10 border-yellow-500/30" : "bg-red-500/10 border-red-500/30"}`}>
+              <p className="text-sm font-bold">
+                {score > challengerScore ? "🏆 You beat the challenge!" : score === challengerScore ? "🤝 It's a tie!" : "😤 The challenger wins this round!"}
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Your score: <span className="font-bold text-foreground">{score}</span>
+                {" "} · Challenger: <span className="font-bold text-foreground">{challengerScore}</span>
+              </p>
             </div>
+          )}
+
+          {/* Beautiful shareable card */}
+          <div className="flex flex-col items-center gap-2">
+            <div className="flex justify-center">
+              <ShareCard
+                ref={shareCardRef}
+                score={score}
+                correctCount={correctCount}
+                totalQuestions={TOTAL_QUESTIONS}
+                questionResults={questionResults}
+                mode={mode}
+                difficulty={difficulty}
+                challengeUrl={challengeUrl}
+              />
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleDownloadCard}
+              disabled={cardDownloading}
+              className="w-full gap-2 text-xs"
+            >
+              {cardDownloading ? <Loader2 className="w-3 h-3 animate-spin" /> : "⬇️"}
+              {cardDownloading ? "Generating…" : "Download Card (PNG)"}
+            </Button>
           </div>
 
           {/* XP gain */}
@@ -957,9 +1030,9 @@ export default function PlayGame() {
               {createScore.isPending && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
               Save Score to Leaderboard
             </Button>
-            <Button variant="outline" onClick={handleShare} className="w-full gap-2">
+            <Button variant="outline" onClick={handleChallengeShare} className="w-full gap-2">
               <Share2 className="w-4 h-4" />
-              {shareCopied ? "Copied to clipboard!" : "Share Result"}
+              {challengeCopied ? "Challenge link copied!" : "⚔️ Challenge a Friend"}
             </Button>
             <Button variant="ghost" onClick={() => setLocation("/")} className="w-full">
               Back to Home
