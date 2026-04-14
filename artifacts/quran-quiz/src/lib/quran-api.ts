@@ -25,7 +25,7 @@ export interface AyahResponse {
   edition: Edition;
 }
 
-// Expanded list of reciters — includes popular/viral ones and similar-sounding pairs
+// Expanded list of reciters — verified IDs from alquran.cloud API
 export const RECITERS = [
   { id: "ar.alafasy",            name: "Mishary Rashid Alafasy" },
   { id: "ar.abdurrahmaansudais", name: "Abdur-Rahman as-Sudais" },
@@ -33,17 +33,21 @@ export const RECITERS = [
   { id: "ar.minshawi",           name: "Mohamed Siddiq al-Minshawi" },
   { id: "ar.mahermuaiqly",       name: "Maher Al Mueaqly" },
   { id: "ar.hanirifai",          name: "Hani Ar-Rifai" },
-  { id: "ar.saadalghamdi",       name: "Saad Al-Ghamdi" },
-  { id: "ar.abdulbasitabdulsamad", name: "Abdul Basit Abdul Samad" },
-  { id: "ar.saudshuraym",        name: "Saud Al-Shuraim" },
+  { id: "ar.abdulbasitmurattal", name: "Abdul Basit Abdul Samad" },
+  { id: "ar.saoodshuraym",       name: "Saud Al-Shuraim" },
   { id: "ar.muhammadayyoub",     name: "Muhammad Ayyoub" },
+  { id: "ar.hudhaify",           name: "Ali Al-Hudhaifi" },
+  { id: "ar.muhammadjibreel",    name: "Muhammad Jibreel" },
+  { id: "ar.shaatree",           name: "Abu Bakr Ash-Shaatree" },
+  { id: "ar.abdullahbasfar",     name: "Abdullah Basfar" },
 ];
 
 // Groups of reciters that sound similar — used for harder "both" mode options
 export const SIMILAR_RECITER_GROUPS = [
-  ["ar.alafasy", "ar.mahermuaiqly", "ar.saadalghamdi"],
-  ["ar.abdurrahmaansudais", "ar.saudshuraym", "ar.muhammadayyoub"],
-  ["ar.husary", "ar.minshawi", "ar.abdulbasitabdulsamad"],
+  ["ar.alafasy", "ar.mahermuaiqly", "ar.abdullahbasfar"],
+  ["ar.abdurrahmaansudais", "ar.saoodshuraym", "ar.hudhaify"],
+  ["ar.husary", "ar.minshawi", "ar.abdulbasitmurattal"],
+  ["ar.muhammadayyoub", "ar.muhammadjibreel", "ar.shaatree"],
   ["ar.hanirifai"],
 ];
 
