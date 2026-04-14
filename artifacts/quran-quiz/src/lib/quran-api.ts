@@ -261,6 +261,71 @@ export function reduceMistake(surahNum: number): void {
   } catch {}
 }
 
+// ─── Achievements ────────────────────────────────────────────────────────────
+
+export interface Achievement {
+  id: string;
+  title: string;
+  description: string;
+  emoji: string;
+}
+
+export const ACHIEVEMENTS: Achievement[] = [
+  { id: "first_game",   emoji: "🌟", title: "First Step",     description: "Complete your first game" },
+  { id: "perfect",      emoji: "💎", title: "Flawless",       description: "Get every question right (10/10)" },
+  { id: "streak_3",     emoji: "🔥", title: "On Fire",        description: "Reach a 3-day streak" },
+  { id: "streak_7",     emoji: "🕌", title: "Devoted",        description: "Reach a 7-day streak" },
+  { id: "hafiz_mode",   emoji: "🎓", title: "Hafiz",          description: "Finish a game in Hafiz Mode" },
+  { id: "both_master",  emoji: "🏆", title: "Double Expert",  description: "Score 100+ pts in Guess Both" },
+  { id: "weak_spots",   emoji: "🎯", title: "Self-Aware",     description: "Complete a Weak Spots session" },
+  { id: "daily_done",   emoji: "📅", title: "Daily Devotee",  description: "Complete a Daily Challenge" },
+];
+
+export function getUnlockedAchievements(): Set<string> {
+  try {
+    const raw = localStorage.getItem("quranquiz_achievements");
+    return raw ? new Set(JSON.parse(raw) as string[]) : new Set();
+  } catch { return new Set(); }
+}
+
+/** Unlock an achievement. Returns true if it was newly unlocked. */
+export function unlockAchievement(id: string): boolean {
+  try {
+    const unlocked = getUnlockedAchievements();
+    if (unlocked.has(id)) return false;
+    unlocked.add(id);
+    localStorage.setItem("quranquiz_achievements", JSON.stringify([...unlocked]));
+    return true;
+  } catch { return false; }
+}
+
+// ─── Personal stats ───────────────────────────────────────────────────────────
+
+export interface PersonalStats {
+  gamesPlayed: number;
+  bestScore: number;
+  totalCorrect: number;
+  totalQuestions: number;
+}
+
+export function getPersonalStats(): PersonalStats {
+  try {
+    const raw = localStorage.getItem("quranquiz_stats");
+    return raw ? (JSON.parse(raw) as PersonalStats) : { gamesPlayed: 0, bestScore: 0, totalCorrect: 0, totalQuestions: 0 };
+  } catch { return { gamesPlayed: 0, bestScore: 0, totalCorrect: 0, totalQuestions: 0 }; }
+}
+
+export function recordGameResult(score: number, correct: number, total: number): void {
+  try {
+    const s = getPersonalStats();
+    s.gamesPlayed++;
+    s.bestScore = Math.max(s.bestScore, score);
+    s.totalCorrect += correct;
+    s.totalQuestions += total;
+    localStorage.setItem("quranquiz_stats", JSON.stringify(s));
+  } catch {}
+}
+
 /** Returns top-N surahs by mistake count, enriched with surah metadata */
 export function getTopMistakes(
   surahs: Surah[],

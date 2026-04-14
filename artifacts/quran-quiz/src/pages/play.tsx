@@ -9,6 +9,7 @@ import {
   getSurahs, getRandomAyahAudio, getAyahText, proxiedAudioUrl,
   getAyahTranslation, markDailyChallengeAsDone,
   recordMistake, reduceMistake, getMistakes, updateStreak,
+  unlockAchievement, recordGameResult, ACHIEVEMENTS,
   RECITERS, getRandomInt, getRandomItems, filterSurahsByJuz,
   getRandomSurahWeighted, getSimilarReciters, SURAH_TO_JUZ, CLIP_SECONDS,
   type Surah, type AyahResponse, type Difficulty, type JuzFilter,
@@ -85,6 +86,9 @@ export default function PlayGame() {
   // Ayah translation shown after answering
   const [ayahTranslation, setAyahTranslation] = useState<string | null>(null);
   const [translationLoading, setTranslationLoading] = useState(false);
+
+  // Newly unlocked achievements to show in game-over screen
+  const [newAchievements, setNewAchievements] = useState<string[]>([]);
 
   // Per-game question result tracking (for share card)
   const [questionResults, setQuestionResults] = useState<boolean[]>([]);
@@ -468,7 +472,22 @@ export default function PlayGame() {
           recordActivityDay(Math.max(seconds, 60), ranges);
         }
         if (isDaily) markDailyChallengeAsDone();
-        updateStreak();
+        const newStreak = updateStreak();
+        recordGameResult(score, correctCount, TOTAL_QUESTIONS);
+
+        // Check achievements
+        const unlocked: string[] = [];
+        const tryUnlock = (id: string) => { if (unlockAchievement(id)) unlocked.push(id); };
+        tryUnlock("first_game");
+        if (correctCount === TOTAL_QUESTIONS) tryUnlock("perfect");
+        if (difficulty === "hard") tryUnlock("hafiz_mode");
+        if (mode === "both" && score >= 100) tryUnlock("both_master");
+        if (isWeak) tryUnlock("weak_spots");
+        if (isDaily) tryUnlock("daily_done");
+        if (newStreak >= 3) tryUnlock("streak_3");
+        if (newStreak >= 7) tryUnlock("streak_7");
+        if (unlocked.length > 0) setNewAchievements(unlocked);
+
         setIsGameOver(true);
       }
     } finally {
@@ -826,6 +845,28 @@ export default function PlayGame() {
                   transition={{ duration: 0.8, ease: "easeOut" }}
                   className="h-full bg-gradient-to-r from-yellow-500 to-primary rounded-full"
                 />
+              </div>
+            </motion.div>
+          )}
+
+          {/* Newly unlocked achievements */}
+          {newAchievements.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="bg-primary/5 border border-primary/20 rounded-xl p-3 space-y-1.5"
+            >
+              <p className="text-xs font-semibold uppercase tracking-wider text-primary text-center">Achievement Unlocked!</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                {newAchievements.map(id => {
+                  const a = ACHIEVEMENTS.find(x => x.id === id);
+                  return a ? (
+                    <div key={id} className="flex items-center gap-1.5 bg-background/60 border border-primary/20 rounded-lg px-2.5 py-1">
+                      <span className="text-lg">{a.emoji}</span>
+                      <span className="text-xs font-semibold">{a.title}</span>
+                    </div>
+                  ) : null;
+                })}
               </div>
             </motion.div>
           )}

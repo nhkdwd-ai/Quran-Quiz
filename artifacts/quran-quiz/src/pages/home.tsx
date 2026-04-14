@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   isDailyChallengeDone, getStreak, getTopMistakes, getSurahs,
-  type Surah, type Difficulty, type JuzFilter,
+  getPersonalStats, getUnlockedAchievements, ACHIEVEMENTS,
+  type Surah, type PersonalStats, type Difficulty, type JuzFilter,
 } from "@/lib/quran-api";
 
 const modes = [
@@ -97,10 +98,14 @@ export default function Home() {
   const [dailyDone, setDailyDone] = useState(false);
   const [streak, setStreak] = useState(0);
   const [weakSpots, setWeakSpots] = useState<Array<{ surah: Surah; times: number }>>([]);
+  const [stats, setStats] = useState<PersonalStats>({ gamesPlayed: 0, bestScore: 0, totalCorrect: 0, totalQuestions: 0 });
+  const [unlockedIds, setUnlockedIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     setDailyDone(isDailyChallengeDone());
     setStreak(getStreak());
+    setStats(getPersonalStats());
+    setUnlockedIds(getUnlockedAchievements());
     getSurahs().then(surahs => {
       setWeakSpots(getTopMistakes(surahs, 6));
     }).catch(() => {});
@@ -189,6 +194,64 @@ export default function Home() {
           {!dailyDone && (
             <Button size="sm" className="flex-shrink-0">Play</Button>
           )}
+        </div>
+      </motion.div>
+
+      {/* Personal stats bar */}
+      {stats.gamesPlayed > 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.15 }}
+          className="w-full max-w-4xl mb-4"
+        >
+          <div className="bg-card/50 border border-border/50 rounded-2xl px-5 py-3 grid grid-cols-3 divide-x divide-border/50">
+            <div className="text-center px-3">
+              <p className="text-2xl font-bold text-primary">{stats.gamesPlayed}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Games Played</p>
+            </div>
+            <div className="text-center px-3">
+              <p className="text-2xl font-bold text-primary">{stats.bestScore}</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Best Score</p>
+            </div>
+            <div className="text-center px-3">
+              <p className="text-2xl font-bold text-primary">
+                {stats.totalQuestions > 0 ? Math.round((stats.totalCorrect / stats.totalQuestions) * 100) : 0}%
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">Accuracy</p>
+            </div>
+          </div>
+        </motion.div>
+      )}
+
+      {/* Achievements */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.17 }}
+        className="w-full max-w-4xl mb-5"
+      >
+        <div className="bg-card/50 border border-border/50 rounded-2xl p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">Achievements</p>
+          <div className="grid grid-cols-4 gap-2">
+            {ACHIEVEMENTS.map(a => {
+              const unlocked = unlockedIds.has(a.id);
+              return (
+                <div
+                  key={a.id}
+                  title={`${a.title}: ${a.description}`}
+                  className={`flex flex-col items-center gap-1 p-2.5 rounded-xl border text-center transition-all ${
+                    unlocked
+                      ? "bg-primary/5 border-primary/20"
+                      : "bg-muted/20 border-border/30 opacity-40 grayscale"
+                  }`}
+                >
+                  <span className="text-2xl">{a.emoji}</span>
+                  <span className="text-xs font-semibold leading-tight">{a.title}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </motion.div>
 
