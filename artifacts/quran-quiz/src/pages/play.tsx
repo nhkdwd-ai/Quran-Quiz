@@ -83,6 +83,10 @@ export default function PlayGame() {
   const gameStartTimeRef = useRef<number>(Date.now());
   const playedVersesRef = useRef<Array<{ surah: number; ayah: number }>>([]);
   const clipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Stale-request guard: only the latest generateQuestion call may update state
+  const genIdRef = useRef(0);
+  // Ensure init only ever fires once
+  const initDoneRef = useRef(false);
 
   useEffect(() => { surahsRef.current = surahs; }, [surahs]);
 
@@ -109,6 +113,9 @@ export default function PlayGame() {
   }, [currentQuestion, difficulty]);
 
   const generateQuestion = useCallback(async (surahsList: Surah[]) => {
+    // Claim this generation slot — any previous pending call is now stale
+    const myGenId = ++genIdRef.current;
+
     setLoading(true);
     setSelectedOption(null);
     setIsAnswered(false);
@@ -133,8 +140,13 @@ export default function PlayGame() {
     while (attempts < 3) {
       try {
         const targetSurah = getRandomSurahWeighted(pool);
-        const maxAyah = Math.min(targetSurah.numberOfAyahs, mode === "continue" ? targetSurah.numberOfAyahs - 1 : targetSurah.numberOfAyahs);
-        const targetAyahNum = getRandomInt(1, Math.min(maxAyah, 20));
+        const maxAyah = mode === "continue"
+          ? targetSurah.numberOfAyahs - 1
+          : targetSurah.numberOfAyahs;
+        // Hafiz mode: pick from anywhere in the surah (not just opening ayahs)
+        // Easy/Normal: cap at ayah 20 so the clip is from a recognisable part
+        const ayahCap = difficulty === "hard" ? maxAyah : Math.min(maxAyah, 20);
+        const targetAyahNum = getRandomInt(1, Math.max(1, ayahCap));
         const targetReciter = RECITERS[getRandomInt(0, RECITERS.length - 1)];
 
         const ayahData = await getRandomAyahAudio(targetSurah.number, targetAyahNum, targetReciter.id);
@@ -233,6 +245,9 @@ export default function PlayGame() {
           }, ...wrongTexts], 4);
         }
 
+        // Guard: if another generateQuestion call started after us, discard this result
+        if (genIdRef.current !== myGenId) return;
+
         setCurrentQuestion({
           ayah: ayahData,
           options,
@@ -250,11 +265,15 @@ export default function PlayGame() {
         attempts++;
       }
     }
+    if (genIdRef.current !== myGenId) return;
     setLoadError(true);
     setLoading(false);
-  }, [mode, juzFilter]);
+  }, [mode, juzFilter, difficulty]);
 
   useEffect(() => {
+    // Only ever run once — prevents React Strict Mode double-fire and stale dep re-runs
+    if (initDoneRef.current) return;
+    initDoneRef.current = true;
     const init = async () => {
       try {
         const surahsData = await getSurahs();
@@ -448,7 +467,7 @@ export default function PlayGame() {
             <div className="h-full bg-primary transition-all duration-100 ease-linear" style={{ width: `${audioProgress}%` }} />
           </div>
           <p className="text-xs text-muted-foreground">
-            {difficulty === "hard" ? "10 second clip" : isPlaying ? "Playing..." : "Click to play"}
+            {difficulty === "hard" ? "5 second clip" : isPlaying ? "Playing..." : "Click to play"}
           </p>
 
           {mode === "continue" && (

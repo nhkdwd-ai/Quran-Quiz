@@ -81,7 +81,7 @@ export type Difficulty = "easy" | "normal" | "hard";
 export const CLIP_SECONDS: Record<Difficulty, number> = {
   easy: 0,
   normal: 0,
-  hard: 10,
+  hard: 5,
 };
 
 let surahsCache: Surah[] | null = null;
