@@ -468,6 +468,7 @@ export default function PlayGame() {
           recordActivityDay(Math.max(seconds, 60), ranges);
         }
         if (isDaily) markDailyChallengeAsDone();
+        updateStreak();
         setIsGameOver(true);
       }
     } finally {
@@ -540,6 +541,11 @@ export default function PlayGame() {
             {isDaily && (
               <Badge className="text-xs bg-primary/10 text-primary border-primary/30">
                 Daily Challenge
+              </Badge>
+            )}
+            {isWeak && (
+              <Badge className="text-xs bg-orange-500/10 text-orange-500 border-orange-500/30">
+                Weak Spots
               </Badge>
             )}
           </div>
