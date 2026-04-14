@@ -76,15 +76,13 @@ export function filterSurahsByJuz(surahs: Surah[], filter: JuzFilter): Surah[] {
   return surahs.filter(s => (SURAH_TO_JUZ[s.number] ?? 1) >= minJuz);
 }
 
-export type Difficulty = "easy" | "normal" | "hard" | "heardle";
+export type Difficulty = "easy" | "normal" | "hard";
 
 // How many seconds to play before auto-pausing (hard/hafiz mode). 0 = no limit.
-// heardle is handled separately with progressive reveal.
 export const CLIP_SECONDS: Record<Difficulty, number> = {
   easy: 0,
   normal: 0,
   hard: 12,
-  heardle: 2, // initial clip — extended by "Hear More"
 };
 
 let surahsCache: Surah[] | null = null;

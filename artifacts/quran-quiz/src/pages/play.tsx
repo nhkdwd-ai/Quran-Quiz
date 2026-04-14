@@ -87,11 +87,11 @@ export default function PlayGame() {
   const [ayahTranslation, setAyahTranslation] = useState<string | null>(null);
   const [translationLoading, setTranslationLoading] = useState(false);
 
-  // Heardle mode — progressive reveal
-  const [revealedSeconds, setRevealedSeconds] = useState(2);
+  // Hafiz/hard mode — progressive reveal starting from initial 12s clip
+  const [revealedSeconds, setRevealedSeconds] = useState(CLIP_SECONDS[difficulty] || 12);
   const [hearMoreCount, setHearMoreCount] = useState(0);
   const HEARDLE_STEP = 2; // seconds added per press
-  const HEARDLE_MAX = 10; // max seconds before full clip
+  const HEARDLE_MAX = CLIP_SECONDS.hard + 8; // 20s max (4 reveals past initial 12s)
 
   // Newly unlocked achievements to show in game-over screen
   const [newAchievements, setNewAchievements] = useState<string[]>([]);
@@ -143,9 +143,9 @@ export default function PlayGame() {
     };
   }, [currentQuestion, difficulty]);
 
-  // Heardle: when revealedSeconds increases, resume audio for HEARDLE_STEP more seconds
+  // Hafiz/hard: when revealedSeconds increases, resume audio for HEARDLE_STEP more seconds
   useEffect(() => {
-    if (difficulty !== "heardle" || !audioRef.current || isAnswered || revealedSeconds === 2) return;
+    if (difficulty !== "hard" || !audioRef.current || isAnswered || revealedSeconds === CLIP_SECONDS.hard) return;
     const audio = audioRef.current;
     if (clipTimerRef.current) clearTimeout(clipTimerRef.current);
     if (revealedSeconds >= HEARDLE_MAX) {
@@ -174,7 +174,7 @@ export default function PlayGame() {
     setHintMakkiValue(null);
     setMoreVerseCount(0);
     setNextAyahNum(null);
-    setRevealedSeconds(2);
+    setRevealedSeconds(CLIP_SECONDS[difficulty] || 12);
     setHearMoreCount(0);
     setAyahTranslation(null);
     setTranslationLoading(false);
@@ -481,7 +481,7 @@ export default function PlayGame() {
   };
 
   const handleHearMore = () => {
-    if (isAnswered || difficulty !== "heardle") return;
+    if (isAnswered || difficulty !== "hard") return;
     if (revealedSeconds >= HEARDLE_MAX) return; // already at max
     setScore(prev => Math.max(0, prev - MORE_VERSE_COST));
     setHearMoreCount(prev => prev + 1);
@@ -513,7 +513,7 @@ export default function PlayGame() {
         const tryUnlock = (id: string) => { if (unlockAchievement(id)) unlocked.push(id); };
         tryUnlock("first_game");
         if (correctCount === TOTAL_QUESTIONS) tryUnlock("perfect");
-        if (difficulty === "hard" || difficulty === "heardle") tryUnlock("hafiz_mode");
+        if (difficulty === "hard") tryUnlock("hafiz_mode");
         if (mode === "both" && score >= 100) tryUnlock("both_master");
         if (isWeak) tryUnlock("weak_spots");
         if (isDaily) tryUnlock("daily_done");
@@ -543,7 +543,7 @@ export default function PlayGame() {
 
   const submitScore = () => {
     if (!playerName.trim()) return;
-    const difficultyValue = difficulty === "easy" ? "easy" : difficulty === "hard" || difficulty === "heardle" ? "hard" : "normal";
+    const difficultyValue = difficulty === "easy" ? "easy" : difficulty === "hard" ? "hard" : "normal";
     createScore.mutate(
       { data: { playerName: playerName.trim(), score, totalQuestions: TOTAL_QUESTIONS, correctAnswers: correctCount, gameMode: mode as CreateScoreBodyGameMode, difficulty: difficultyValue } },
       { onSuccess: () => setLocation("/leaderboard") }
@@ -558,8 +558,7 @@ export default function PlayGame() {
 
   const difficultyLabel =
     difficulty === "easy" ? "Easy" :
-    difficulty === "hard" ? "Hafiz Mode" :
-    difficulty === "heardle" ? "Heardle" : "Normal";
+    difficulty === "hard" ? "Hafiz Mode" : "Normal";
 
   if (loading && !currentQuestion) {
     return (
@@ -639,10 +638,10 @@ export default function PlayGame() {
           <div className="w-full max-w-md h-2 bg-secondary/20 rounded-full overflow-hidden mb-2">
             <div className="h-full bg-primary transition-all duration-100 ease-linear" style={{ width: `${audioProgress}%` }} />
           </div>
-          {difficulty === "heardle" && !isAnswered && (
+          {difficulty === "hard" && !isAnswered && (
             <div className="flex items-center gap-1.5 mt-2 mb-1">
-              {Array.from({ length: Math.ceil(HEARDLE_MAX / HEARDLE_STEP) }, (_, i) => {
-                const sec = (i + 1) * HEARDLE_STEP;
+              {Array.from({ length: Math.ceil((HEARDLE_MAX - CLIP_SECONDS.hard) / HEARDLE_STEP) }, (_, i) => {
+                const sec = CLIP_SECONDS.hard + (i + 1) * HEARDLE_STEP;
                 return (
                   <div
                     key={i}
@@ -656,11 +655,9 @@ export default function PlayGame() {
           )}
           <p className="text-xs text-muted-foreground">
             {difficulty === "hard"
-              ? "12 second clip"
-              : difficulty === "heardle"
               ? revealedSeconds >= HEARDLE_MAX
                 ? "Full clip unlocked"
-                : `${revealedSeconds}s revealed — hear more to guess`
+                : `${revealedSeconds}s clip — hear more to guess`
               : isPlaying ? "Playing..." : "Click to play"}
           </p>
 
@@ -713,8 +710,8 @@ export default function PlayGame() {
             </button>
           )}
 
-          {/* Hear More (Heardle mode) */}
-          {difficulty === "heardle" && mode !== "continue" && (
+          {/* Hear More (Hafiz/hard mode) */}
+          {difficulty === "hard" && mode !== "continue" && (
             <button
               onClick={handleHearMore}
               disabled={revealedSeconds >= HEARDLE_MAX}
@@ -731,8 +728,8 @@ export default function PlayGame() {
             </button>
           )}
 
-          {/* More verse (non-heardle modes) */}
-          {difficulty !== "heardle" && mode !== "continue" && (
+          {/* More verse (non-hard modes) */}
+          {difficulty !== "hard" && mode !== "continue" && (
             <button
               onClick={handleMoreVerse}
               disabled={moreVerseLoading}

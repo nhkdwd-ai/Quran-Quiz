@@ -56,10 +56,9 @@ const modes = [
 ];
 
 const difficulties: { id: Difficulty; label: string; description: string; badge?: string }[] = [
-  { id: "easy",    label: "Easy",       description: "Full clips · Last 5 Juz" },
-  { id: "normal",  label: "Normal",     description: "Full clips · All Surahs" },
-  { id: "hard",    label: "Hafiz Mode", description: "10s clips · All Surahs" },
-  { id: "heardle", label: "Heardle",    description: "2s → reveal more · All Surahs", badge: "NEW" },
+  { id: "easy",   label: "Easy",       description: "Full clips · Last 5 Juz" },
+  { id: "normal", label: "Normal",     description: "Full clips · All Surahs" },
+  { id: "hard",   label: "Hafiz Mode", description: "12s clip + reveal more · All Surahs" },
 ];
 
 const juzOptions: { id: JuzFilter; label: string }[] = [
