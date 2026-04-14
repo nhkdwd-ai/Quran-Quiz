@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import {
   getSurahs, getRandomAyahAudio, getAyahText, proxiedAudioUrl,
+  getAyahTranslation, markDailyChallengeAsDone,
   RECITERS, getRandomInt, getRandomItems, filterSurahsByJuz,
   getRandomSurahWeighted, getSimilarReciters, SURAH_TO_JUZ, CLIP_SECONDS,
   type Surah, type AyahResponse, type Difficulty, type JuzFilter,
@@ -42,7 +43,6 @@ interface CurrentQuestion {
   revelationType: string;
 }
 
-const TOTAL_QUESTIONS = 10;
 const HINT_COST = 3;
 const MORE_VERSE_COST = 3;
 
@@ -52,6 +52,8 @@ export default function PlayGame() {
   const mode = (searchParams.get("mode") || "surah") as GameMode;
   const difficulty = (searchParams.get("difficulty") || "normal") as Difficulty;
   const juzFilter = (searchParams.get("juz") || "all") as JuzFilter;
+  const isDaily = searchParams.get("daily") === "true";
+  const TOTAL_QUESTIONS = isDaily ? 5 : 10;
 
   const [surahs, setSurahs] = useState<Surah[]>([]);
   const [currentQuestion, setCurrentQuestion] = useState<CurrentQuestion | null>(null);
@@ -77,6 +79,10 @@ export default function PlayGame() {
   const [moreVerseCount, setMoreVerseCount] = useState(0);
   const [moreVerseLoading, setMoreVerseLoading] = useState(false);
   const [nextAyahNum, setNextAyahNum] = useState<number | null>(null);
+
+  // Ayah translation shown after answering
+  const [ayahTranslation, setAyahTranslation] = useState<string | null>(null);
+  const [translationLoading, setTranslationLoading] = useState(false);
 
   // Per-game question result tracking (for share card)
   const [questionResults, setQuestionResults] = useState<boolean[]>([]);
@@ -139,6 +145,8 @@ export default function PlayGame() {
     setHintMakkiValue(null);
     setMoreVerseCount(0);
     setNextAyahNum(null);
+    setAyahTranslation(null);
+    setTranslationLoading(false);
 
     if (audioRef.current) {
       audioRef.current.pause();
@@ -323,6 +331,16 @@ export default function PlayGame() {
     const ayahNum = currentQuestion.ayah.number;
     playedVersesRef.current.push({ surah: surahNum, ayah: ayahNum });
     recordReadingSession(surahNum, ayahNum);
+
+    // Fetch English translation to show in the reveal (fire-and-forget)
+    if (mode !== "continue") {
+      const ayahInSurah = currentQuestion.ayah.numberInSurah || currentQuestion.ayah.number;
+      setTranslationLoading(true);
+      getAyahTranslation(surahNum, ayahInSurah).then(text => {
+        setAyahTranslation(text);
+        setTranslationLoading(false);
+      });
+    }
   };
 
   // Award XP when game ends
@@ -433,6 +451,7 @@ export default function PlayGame() {
           const ranges = verses.map(v => `${v.surah}:${v.ayah}-${v.surah}:${v.ayah}`).join(",");
           recordActivityDay(Math.max(seconds, 60), ranges);
         }
+        if (isDaily) markDailyChallengeAsDone();
         setIsGameOver(true);
       }
     } finally {
@@ -502,6 +521,11 @@ export default function PlayGame() {
           <div className="flex items-center gap-2 mb-1">
             <p className="text-sm text-muted-foreground font-medium uppercase tracking-wider">{questionLabel}</p>
             <Badge variant="outline" className="text-xs">{difficultyLabel}</Badge>
+            {isDaily && (
+              <Badge className="text-xs bg-primary/10 text-primary border-primary/30">
+                Daily Challenge
+              </Badge>
+            )}
           </div>
           <span className="text-2xl font-bold text-primary">Score: {score}</span>
         </div>
@@ -677,7 +701,7 @@ export default function PlayGame() {
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className="mt-6 flex flex-col items-center gap-3"
+            className="mt-6 flex flex-col items-center gap-3 w-full"
           >
             {currentQuestion && selectedOption !== currentQuestion.correctOptionId && (
               <p className="text-sm text-muted-foreground text-center">
@@ -688,10 +712,37 @@ export default function PlayGame() {
               </p>
             )}
             {currentQuestion && mode !== "continue" && (
-              <p className="text-xs text-muted-foreground/70">
+              <p className="text-xs text-muted-foreground/70 text-center">
                 {currentQuestion.surahName} ({currentQuestion.surahArabicName}) · Juz {currentQuestion.juzNumber} · {currentQuestion.revelationType === "Meccan" ? "Makki" : "Madani"} · {currentQuestion.reciterName}
               </p>
             )}
+
+            {/* Ayah translation reveal */}
+            {mode !== "continue" && (
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.15 }}
+                className="w-full bg-muted/40 border border-border/50 rounded-xl px-4 py-3 text-center space-y-1.5"
+              >
+                {translationLoading ? (
+                  <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    Loading translation…
+                  </div>
+                ) : ayahTranslation ? (
+                  <>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      Sahih International
+                    </p>
+                    <p className="text-sm text-foreground/90 leading-relaxed italic">
+                      "{ayahTranslation}"
+                    </p>
+                  </>
+                ) : null}
+              </motion.div>
+            )}
+
             <Button
               size="lg"
               onClick={handleNext}

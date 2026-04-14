@@ -18,6 +18,7 @@ export interface Edition {
 
 export interface AyahResponse {
   number: number;
+  numberInSurah: number;
   audio: string;
   audioSecondary: string[];
   text: string;
@@ -158,4 +159,38 @@ export function getRandomSurahWeighted(surahs: Surah[]): Surah {
 export function getSimilarReciters(reciterId: string) {
   const group = SIMILAR_RECITER_GROUPS.find(g => g.includes(reciterId)) ?? [];
   return RECITERS.filter(r => group.includes(r.id) && r.id !== reciterId);
+}
+
+/** Fetch the Sahih International English translation for a specific ayah */
+export async function getAyahTranslation(surahNumber: number, ayahInSurah: number): Promise<string | null> {
+  try {
+    const url = `https://api.alquran.cloud/v1/ayah/${surahNumber}:${ayahInSurah}/en.sahih`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data.code !== 200) return null;
+    return (data.data?.text as string) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Today's date as a numeric seed (YYYYMMDD) */
+export function getDailyDateSeed(): number {
+  const d = new Date();
+  return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+}
+
+/** Check if today's daily challenge is complete */
+export function isDailyChallengeDone(): boolean {
+  try {
+    return localStorage.getItem(`quranquiz_daily_${getDailyDateSeed()}`) === "done";
+  } catch { return false; }
+}
+
+/** Mark today's daily challenge as done */
+export function markDailyChallengeAsDone(): void {
+  try {
+    localStorage.setItem(`quranquiz_daily_${getDailyDateSeed()}`, "done");
+  } catch {}
 }

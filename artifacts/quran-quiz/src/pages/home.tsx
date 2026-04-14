@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { useLocation } from "wouter";
-import { BookOpen, Mic2, Layers, BookMarked, ChevronRight } from "lucide-react";
+import { BookOpen, Mic2, Layers, BookMarked, ChevronRight, CalendarDays, CheckCircle2, Flame } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { isDailyChallengeDone } from "@/lib/quran-api";
 import type { Difficulty, JuzFilter } from "@/lib/quran-api";
 
 const modes = [
@@ -74,14 +75,28 @@ const itemVariants = {
   show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } },
 };
 
+function getDailyLabel() {
+  const d = new Date();
+  return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+}
+
 export default function Home() {
   const [, setLocation] = useLocation();
   const [difficulty, setDifficulty] = useState<Difficulty>("normal");
   const [juzFilter, setJuzFilter] = useState<JuzFilter>("all");
+  const [dailyDone, setDailyDone] = useState(false);
+
+  useEffect(() => {
+    setDailyDone(isDailyChallengeDone());
+  }, []);
 
   const handlePlay = (modeId: string) => {
     const effectiveJuz = difficulty === "easy" && juzFilter === "all" ? "last5" : juzFilter;
     setLocation(`/play?mode=${modeId}&difficulty=${difficulty}&juz=${effectiveJuz}`);
+  };
+
+  const handleDaily = () => {
+    setLocation("/play?mode=surah&difficulty=normal&juz=all&daily=true");
   };
 
   return (
@@ -101,6 +116,53 @@ export default function Home() {
         <p className="text-base md:text-lg text-muted-foreground leading-relaxed">
           Listen to Quranic recitations and identify the Surah, the reciter, or what comes next.
         </p>
+      </motion.div>
+
+      {/* Daily Challenge Banner */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.1 }}
+        className="w-full max-w-4xl mb-6"
+      >
+        <div
+          className={`relative overflow-hidden rounded-2xl border-2 px-5 py-4 flex items-center justify-between gap-4 transition-all ${
+            dailyDone
+              ? "border-green-500/40 bg-green-500/5"
+              : "border-primary/40 bg-primary/5 hover:bg-primary/10 cursor-pointer"
+          }`}
+          onClick={!dailyDone ? handleDaily : undefined}
+        >
+          <div className="flex items-center gap-3">
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${dailyDone ? "bg-green-500/10" : "bg-primary/10"}`}>
+              {dailyDone
+                ? <CheckCircle2 className="w-5 h-5 text-green-500" />
+                : <Flame className="w-5 h-5 text-primary" />
+              }
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-sm">Daily Challenge</span>
+                {dailyDone && (
+                  <Badge className="text-xs bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20">
+                    Completed
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {dailyDone
+                  ? "You've completed today's challenge. Come back tomorrow!"
+                  : `${getDailyLabel()} · 5 questions · Normal difficulty`}
+              </p>
+            </div>
+          </div>
+          {!dailyDone && (
+            <Button size="sm" className="flex-shrink-0 gap-1.5">
+              <CalendarDays className="w-4 h-4" />
+              Play
+            </Button>
+          )}
+        </div>
       </motion.div>
 
       {/* Settings */}
