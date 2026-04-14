@@ -86,6 +86,10 @@ export default function PlayGame() {
   const [moreVerseLoading, setMoreVerseLoading] = useState(false);
   const [nextAyahNum, setNextAyahNum] = useState<number | null>(null);
 
+  // Arabic text shown live while the clip plays (read-along)
+  const [currentAyahArabic, setCurrentAyahArabic] = useState<string | null>(null);
+  const [currentAyahQuranComUrl, setCurrentAyahQuranComUrl] = useState<string>("");
+
   // Ayah translation shown after answering
   const [ayahTranslation, setAyahTranslation] = useState<string | null>(null);
   const [translationLoading, setTranslationLoading] = useState(false);
@@ -128,6 +132,18 @@ export default function PlayGame() {
   const isTransitioningRef = useRef(false);
 
   useEffect(() => { surahsRef.current = surahs; }, [surahs]);
+
+  // Fetch Arabic text of the current ayah for read-along display
+  useEffect(() => {
+    if (!currentQuestion) return;
+    setCurrentAyahArabic(null);
+    const surahNum = currentQuestion.ayah.surah.number;
+    const ayahInSurah = currentQuestion.ayah.numberInSurah || currentQuestion.ayah.number;
+    setCurrentAyahQuranComUrl(`https://quran.com/${surahNum}/${ayahInSurah}`);
+    getAyahText(surahNum, ayahInSurah).then(data => {
+      setCurrentAyahArabic((data as any).text ?? null);
+    }).catch(() => {});
+  }, [currentQuestion]);
 
   // Set audio src + autoplay + clip timer whenever question changes
   useEffect(() => {
@@ -709,6 +725,31 @@ export default function PlayGame() {
             <p className="mt-3 text-sm text-muted-foreground text-center">
               Listen carefully — which ayah comes <span className="font-semibold text-primary">after</span> this one?
             </p>
+          )}
+
+          {/* Read-along Arabic text */}
+          {currentAyahArabic && (
+            <div className="mt-5 w-full border-t border-border/40 pt-4 space-y-2">
+              <p
+                dir="rtl"
+                lang="ar"
+                className="text-xl md:text-2xl leading-loose text-foreground/90 text-right w-full"
+                style={{ fontFamily: "'Amiri', 'Noto Naskh Arabic', serif" }}
+              >
+                {currentAyahArabic}
+              </p>
+              <div className="flex justify-end">
+                <a
+                  href={currentAyahQuranComUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs text-primary/70 hover:text-primary transition-colors"
+                >
+                  <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
+                  View on Quran.com
+                </a>
+              </div>
+            </div>
           )}
 
           <audio
