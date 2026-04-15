@@ -484,7 +484,7 @@ export default function Learn() {
   };
 
   const handleGoToQuiz = () => {
-    markStepDone(3);
+    markStepDone(4);
     if (!todaySurah) return;
     const juzMap: Record<number, string> = { 30: "juz30", 29: "last5", 28: "last10" };
     setLocation(`/play?mode=surah&difficulty=${level === "beginner" ? "easy" : level === "advanced" ? "hard" : "normal"}&juz=juz30`);
@@ -952,8 +952,8 @@ export default function Learn() {
 
       {/* Step 3 — Quiz */}
       <StepCard
-        num={3} emoji="✅" title="Step 3 — Test Yourself" done={completedSteps.has(3)}
-        onDone={() => markStepDone(3)}
+        num={4} emoji="✅" title="Step 4 — Test Yourself" done={completedSteps.has(4)}
+        onDone={() => markStepDone(4)}
       >
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
