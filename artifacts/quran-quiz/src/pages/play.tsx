@@ -125,10 +125,52 @@ export default function PlayGame() {
   const shareCardRef = useRef<HTMLDivElement>(null);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const surahsRef = useRef<Surah[]>([]);
   const gameStartTimeRef = useRef<number>(Date.now());
   const playedVersesRef = useRef<Array<{ surah: number; ayah: number }>>([]);
   const clipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // ── Sound effects (Web Audio API, no external files) ──────────────────────
+  const playAnswerSound = (correct: boolean) => {
+    try {
+      if (!audioCtxRef.current) audioCtxRef.current = new AudioContext();
+      const ctx = audioCtxRef.current;
+      if (ctx.state === "suspended") ctx.resume();
+
+      if (correct) {
+        // Ascending three-note chime: C5 → E5 → G5
+        [[523.25, 0], [659.25, 0.13], [783.99, 0.26]].forEach(([freq, t]) => {
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, ctx.currentTime + t);
+          g.gain.setValueAtTime(0, ctx.currentTime + t);
+          g.gain.linearRampToValueAtTime(0.22, ctx.currentTime + t + 0.03);
+          g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.28);
+          osc.connect(g); g.connect(ctx.destination);
+          osc.start(ctx.currentTime + t);
+          osc.stop(ctx.currentTime + t + 0.3);
+        });
+      } else {
+        // Low descending thud
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(190, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(85, ctx.currentTime + 0.2);
+        g.gain.setValueAtTime(0.28, ctx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(ctx.currentTime);
+        osc.stop(ctx.currentTime + 0.25);
+      }
+    } catch { /* silently fail */ }
+  };
+
+  const vibrateDevice = (correct: boolean) => {
+    try { navigator.vibrate?.(correct ? 50 : [80, 50, 100]); } catch {}
+  };
   // Stale-request guard: only the latest generateQuestion call may update state
   const genIdRef = useRef(0);
   // Ensure init only ever fires once
@@ -410,6 +452,8 @@ export default function PlayGame() {
     setIsAnswered(true);
 
     const correct = optionId === currentQuestion.correctOptionId;
+    playAnswerSound(correct);
+    vibrateDevice(correct);
     setQuestionResults(prev => [...prev, correct]);
 
     if (correct) {
@@ -654,11 +698,40 @@ export default function PlayGame() {
 
   if (loading && !currentQuestion) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-4 gap-4">
-        <Loader2 className="w-12 h-12 animate-spin text-primary" />
-        <p className="text-muted-foreground animate-pulse">
-          {mode === "continue" ? "Loading ayah text..." : "Loading recitation..."}
-        </p>
+      <div className="flex-1 container mx-auto max-w-3xl px-4 py-8 flex flex-col gap-5">
+        {/* Header skeleton */}
+        <div className="flex items-center justify-between">
+          <div className="space-y-2">
+            <div className="h-3 w-28 bg-muted/60 rounded-full animate-pulse" />
+            <div className="h-7 w-20 bg-muted/60 rounded-full animate-pulse" />
+          </div>
+          <div className="space-y-2 items-end flex flex-col">
+            <div className="h-3 w-24 bg-muted/60 rounded-full animate-pulse" />
+            <div className="h-2 w-32 bg-muted/40 rounded-full animate-pulse" />
+          </div>
+        </div>
+        {/* Audio card skeleton */}
+        <div className="rounded-2xl bg-card/60 border border-border/40 p-10 flex flex-col items-center gap-5">
+          <div className="w-24 h-24 rounded-full bg-primary/10 animate-pulse flex items-center justify-center">
+            <div className="w-10 h-10 rounded-full bg-primary/20 animate-pulse" />
+          </div>
+          <div className="w-full max-w-md h-2 bg-muted/40 rounded-full overflow-hidden">
+            <div className="h-full w-1/3 bg-primary/20 rounded-full animate-pulse" />
+          </div>
+          <div className="h-3 w-28 bg-muted/40 rounded-full animate-pulse" />
+          {/* Arabic text skeleton */}
+          <div className="w-full border-t border-border/30 pt-4 space-y-2">
+            <div className="h-6 w-4/5 ml-auto bg-muted/40 rounded-full animate-pulse" />
+            <div className="h-6 w-3/5 ml-auto bg-muted/30 rounded-full animate-pulse" />
+          </div>
+        </div>
+        {/* Option skeletons */}
+        <div className={`grid gap-3 ${mode === "continue" ? "grid-cols-1" : "grid-cols-1 md:grid-cols-2"}`}>
+          {[0,1,2,3].map(i => (
+            <div key={i} className="h-16 rounded-xl bg-muted/30 animate-pulse"
+              style={{ animationDelay: `${i * 80}ms` }} />
+          ))}
+        </div>
       </div>
     );
   }
@@ -904,8 +977,18 @@ export default function PlayGame() {
                 <motion.button
                   key={String(option.id)}
                   initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.25, delay: idx * 0.06 }}
+                  animate={
+                    isAnswered && isCorrect
+                      ? { opacity: 1, y: 0, scale: [1, 1.04, 0.98, 1] }
+                      : isAnswered && isSelected
+                      ? { opacity: 1, y: 0, x: [0, -7, 7, -5, 5, -3, 3, 0] }
+                      : { opacity: 1, y: 0 }
+                  }
+                  transition={
+                    isAnswered && (isCorrect || isSelected)
+                      ? { duration: 0.45, ease: "easeOut" }
+                      : { duration: 0.25, delay: idx * 0.06 }
+                  }
                   onClick={() => handleOptionSelect(option.id)}
                   disabled={isAnswered}
                   className={`p-4 text-left rounded-xl border-2 transition-all duration-300 flex items-center justify-between gap-3 group ${btnClass}`}
