@@ -130,6 +130,9 @@ export default function Learn() {
   const [recitationResult, setRecitationResult] = useState<RecitationWord[] | null>(null);
   const [recitationScore, setRecitationScore] = useState<number | null>(null);
   const [recitationError, setRecitationError] = useState<string | null>(null);
+  const [liveGrades, setLiveGrades] = useState<(0 | 1 | 2)[]>([]); // real-time per-word grades
+  const [interimText, setInterimText] = useState(""); // what the mic is currently hearing
+  const finalTranscriptRef = useRef(""); // accumulated final segments
   const recognitionRef = useRef<any>(null);
 
   // Full-surah player (Step 4)
@@ -394,23 +397,48 @@ export default function Learn() {
     setRecitationResult(null);
     setRecitationScore(null);
     setRecitationError(null);
+    setLiveGrades([]);
+    setInterimText("");
+    finalTranscriptRef.current = "";
     recognitionRef.current?.abort();
     setIsRecording(false);
   }, [currentAyah, todaySurah]);
 
   // ─── Recitation helpers ────────────────────────────────────────────────────
 
-  /** Strip diacritics and normalise Arabic letter variants for comparison */
+  /**
+   * Deep Arabic normalisation for consonantal-skeleton comparison.
+   * The browser's ar-SA ASR strips all tashkeel (diacritics) from its output,
+   * so we strip them from the expected text too, then normalise common variants.
+   * This means a recitation with perfect tajweed always scores correctly.
+   */
   const normaliseAr = (t: string) =>
-    t.replace(/[\u064B-\u065F\u0670\u0671\u06D6-\u06ED]/g, "")
-     .replace(/[أإآٱ]/g, "ا")
-     .replace(/[ؤئ]/g, "ء")
-     .replace(/ة/g, "ت")
-     .replace(/ى/g, "ي")
-     .trim();
+    t
+      // Remove ALL tashkeel / diacritics / Quranic marks
+      .replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED]/g, "")
+      // Normalise all alef/hamza variants → bare alef
+      .replace(/[أإآٱٰ]/g, "ا")
+      // lam-alef ligatures → lam + alef
+      .replace(/[لأ]/g, "لا")
+      .replace(/[لإ]/g, "لا")
+      .replace(/[لآ]/g, "لا")
+      // ya maqsura → ya
+      .replace(/ى/g, "ي")
+      // ta marbuta → ta
+      .replace(/ة/g, "ت")
+      // waw hamza → waw
+      .replace(/ؤ/g, "و")
+      // ya hamza → ya
+      .replace(/ئ/g, "ي")
+      // standalone hamza — ASR often drops it entirely, so remove from expected too
+      .replace(/ء/g, "")
+      // wasla (alef wasla U+0671) already handled above
+      .trim();
 
-  /** Levenshtein distance between two strings */
+  /** Levenshtein distance — capped for performance on long words */
   const lev = (a: string, b: string): number => {
+    if (a === b) return 0;
+    if (Math.abs(a.length - b.length) > 6) return 99; // fast reject
     const m = a.length, n = b.length;
     const dp: number[][] = Array.from({ length: m + 1 }, (_, i) =>
       Array.from({ length: n + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0))
@@ -424,61 +452,73 @@ export default function Learn() {
   };
 
   /**
-   * Sequence-alignment grading.
-   * Maps each expected word to the best matching spoken word (respecting order),
-   * handling skipped words and extra words correctly.
-   * Returns grade per expected word: 0=correct, 1=close, 2=wrong/missing.
+   * Sequence-alignment grading with generous thresholds.
+   * Since the ASR compares bare consonants only (no tashkeel), we give a
+   * wide tolerance — a "correct" grade is any match within 30% of the word length.
    */
   const alignAndGrade = (
-    expected: string[],   // normalised
-    spoken: string[],     // normalised
+    expected: string[],
+    spoken: string[],
   ): (0 | 1 | 2)[] => {
     const m = expected.length, n = spoken.length;
     if (n === 0) return expected.map(() => 2);
 
     const wordGrade = (e: string, s: string): 0 | 1 | 2 => {
       const d = lev(e, s);
-      // Scale threshold by word length — short words need exact/near-exact match
-      const closeThresh = Math.max(1, Math.floor(e.length * 0.3));
-      if (d === 0) return 0;
-      if (d <= closeThresh) return 1;
+      // Generous thresholds: correct if within 30% edit distance, close if within 55%
+      const correctThresh = Math.max(1, Math.round(e.length * 0.30));
+      const closeThresh   = Math.max(2, Math.round(e.length * 0.55));
+      if (d <= correctThresh) return 0;
+      if (d <= closeThresh)   return 1;
       return 2;
     };
     const gradeScore = (g: 0 | 1 | 2) => g === 0 ? 2 : g === 1 ? 1 : 0;
 
-    // dp[i][j] = best score matching expected[0..i-1] against a subsequence of spoken[0..j-1]
     const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
-
     for (let i = 1; i <= m; i++) {
       for (let j = 1; j <= n; j++) {
         const g = wordGrade(expected[i - 1], spoken[j - 1]);
-        // Skip spoken[j-1] (extra word the user added)
-        const skipS = dp[i][j - 1];
-        // Skip expected[i-1] (user missed this word entirely — grade 2, score 0)
-        const skipE = dp[i - 1][j];
-        // Match expected[i-1] to spoken[j-1] (only if grade < 2, else prefer skipping)
-        const matchVal = g < 2 ? dp[i - 1][j - 1] + gradeScore(g) : -Infinity;
-        dp[i][j] = Math.max(skipS, skipE, matchVal);
+        const matchVal = dp[i - 1][j - 1] + gradeScore(g);
+        dp[i][j] = Math.max(dp[i][j - 1], dp[i - 1][j], matchVal);
       }
     }
 
-    // Back-track to reconstruct alignment
-    const grades: (0 | 1 | 2)[] = new Array(m).fill(2); // default: missed
+    const grades: (0 | 1 | 2)[] = new Array(m).fill(2);
     let i = m, j = n;
     while (i > 0 && j > 0) {
       const g = wordGrade(expected[i - 1], spoken[j - 1]);
-      const matchVal = g < 2 ? dp[i - 1][j - 1] + gradeScore(g) : -Infinity;
+      const matchVal = dp[i - 1][j - 1] + gradeScore(g);
       if (dp[i][j] === matchVal) {
         grades[i - 1] = g;
         i--; j--;
       } else if (dp[i][j] === dp[i][j - 1]) {
-        j--; // extra spoken word — skip
+        j--;
       } else {
-        i--; // missed expected word — grade 2 (already set)
+        i--;
       }
     }
     return grades;
   };
+
+  /** Compute grades from raw transcript and update state */
+  const evaluateTranscript = useCallback((transcript: string, isFinal: boolean) => {
+    const expectedWords = wordsRef.current;
+    if (expectedWords.length === 0) return;
+    const normExpected = expectedWords.map(normaliseAr);
+    const spokenNorm = normaliseAr(transcript).split(/\s+/).filter(Boolean);
+    const grades = alignAndGrade(normExpected, spokenNorm);
+    const score = grades.reduce((acc, g) => acc + (g === 0 ? 1 : g === 1 ? 0.5 : 0), 0) / grades.length;
+
+    setLiveGrades(grades);
+
+    if (isFinal) {
+      const result = expectedWords.map((word, idx) => ({ word, grade: grades[idx] }));
+      setRecitationResult(result);
+      setRecitationScore(Math.round(score * 100));
+      if (score >= 0.85) markStepDone(2);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const startRecitation = () => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -489,57 +529,55 @@ export default function Learn() {
     setRecitationResult(null);
     setRecitationScore(null);
     setRecitationError(null);
+    setLiveGrades([]);
+    setInterimText("");
+    finalTranscriptRef.current = "";
 
     const rec = new SR();
     recognitionRef.current = rec;
     rec.lang = "ar-SA";
-    rec.continuous = false;
-    rec.interimResults = false;
-    rec.maxAlternatives = 5;
+    rec.continuous = true;      // keeps listening until Stop is pressed
+    rec.interimResults = true;  // gives real-time partial results
+    rec.maxAlternatives = 3;
 
     rec.onstart = () => setIsRecording(true);
-    rec.onend   = () => setIsRecording(false);
 
     rec.onresult = (e: any) => {
-      const expectedWords = wordsRef.current;
-      if (expectedWords.length === 0) return;
-      const normExpected = expectedWords.map(normaliseAr);
-
-      // Collect all recognition alternatives
-      const alternatives: string[] = [];
-      for (let i = 0; i < e.results[0].length; i++)
-        alternatives.push(e.results[0][i].transcript);
-
-      // Score each alternative using sequence alignment — pick the best
-      let bestResult: { word: string; grade: 0 | 1 | 2 }[] = [];
-      let bestScore = -1;
-
-      for (const alt of alternatives) {
-        const spokenNorm = normaliseAr(alt).split(/\s+/).filter(Boolean);
-        const grades = alignAndGrade(normExpected, spokenNorm);
-        const score = grades.reduce((acc, g) => acc + (g === 0 ? 1 : g === 1 ? 0.5 : 0), 0) / grades.length;
-        if (score > bestScore) {
-          bestScore = score;
-          bestResult = expectedWords.map((word, idx) => ({ word, grade: grades[idx] }));
+      let final = finalTranscriptRef.current;
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) {
+          final += e.results[i][0].transcript + " ";
+        } else {
+          interim = e.results[i][0].transcript;
         }
       }
-
-      setRecitationResult(bestResult);
-      setRecitationScore(Math.round(bestScore * 100));
-      if (bestScore >= 0.99) markStepDone(2);
+      finalTranscriptRef.current = final;
+      setInterimText(interim);
+      // Update live word colours in real time
+      evaluateTranscript((final + " " + interim).trim(), false);
     };
 
     rec.onerror = (e: any) => {
+      if (e.error === "no-speech") return; // normal pause — keep going
       setIsRecording(false);
-      if (e.error === "no-speech")        setRecitationError("No speech detected — please try again.");
-      else if (e.error === "not-allowed") setRecitationError("Microphone access was denied. Please allow mic access and try again.");
-      else                                setRecitationError(`Recognition error: ${e.error}`);
+      if (e.error === "not-allowed") setRecitationError("Microphone access was denied. Please allow mic access and try again.");
+      else if (e.error !== "aborted") setRecitationError(`Recognition error: ${e.error}`);
+    };
+
+    rec.onend = () => {
+      setIsRecording(false);
+      // Final evaluation using everything accumulated
+      const full = finalTranscriptRef.current.trim();
+      if (full) evaluateTranscript(full, true);
     };
 
     rec.start();
   };
 
-  const stopRecitation = () => { recognitionRef.current?.stop(); };
+  const stopRecitation = () => {
+    recognitionRef.current?.stop(); // triggers onend → final evaluation
+  };
 
   // ──────────────────────────────────────────────────────────────────────────
 
@@ -932,29 +970,80 @@ export default function Learn() {
         num={2} emoji="🎤" title="Step 2 — Recite & Check" done={completedSteps.has(2)}
         onDone={() => markStepDone(2)}
       >
-        <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Listen to the ayah above, then press the mic and try to say it yourself. The app will check each word and tell you what you got right.
-          </p>
+        <div className="space-y-5">
 
-          {/* Mic button */}
+          {/* Ayah word display — quran.com style, always visible, live colour updates */}
+          {words.length > 0 && (
+            <div className="bg-muted/20 border border-border/40 rounded-2xl px-5 py-5">
+              <div
+                dir="rtl"
+                lang="ar"
+                className="flex flex-wrap justify-center gap-x-1 gap-y-3"
+                style={{ fontFamily: "'Amiri', 'Scheherazade New', serif" }}
+              >
+                {words.map((word, idx) => {
+                  const grade = recitationResult
+                    ? recitationResult[idx]?.grade
+                    : isRecording || liveGrades.length > 0
+                    ? liveGrades[idx]
+                    : undefined;
+
+                  return (
+                    <motion.span
+                      key={idx}
+                      layout
+                      className={`relative inline-block text-2xl leading-[2.4] px-1 cursor-default select-none transition-colors duration-300 rounded
+                        ${grade === 0
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : grade === 1
+                          ? "text-amber-600 dark:text-amber-400"
+                          : grade === 2
+                          ? "text-red-500/80"
+                          : isRecording
+                          ? "text-foreground/50"
+                          : "text-foreground/90"}`}
+                    >
+                      {word}
+                      {/* dot indicator */}
+                      {grade !== undefined && (
+                        <span className={`absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full
+                          ${grade === 0 ? "bg-emerald-500" : grade === 1 ? "bg-amber-400" : "bg-red-500"}`}
+                        />
+                      )}
+                    </motion.span>
+                  );
+                })}
+              </div>
+
+              {/* Live "hearing" text */}
+              {isRecording && interimText && (
+                <p className="text-center text-xs text-muted-foreground mt-3 italic opacity-70">
+                  Hearing: {interimText}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Mic / Stop button */}
           <div className="flex items-center gap-3">
             <button
               onClick={isRecording ? stopRecitation : startRecitation}
               disabled={words.length === 0}
-              className={`relative flex items-center gap-2 px-5 py-2.5 rounded-full font-semibold text-sm transition-all shadow-lg disabled:opacity-50
+              className={`relative flex items-center gap-2 px-6 py-2.5 rounded-full font-semibold text-sm transition-all shadow-lg disabled:opacity-50
                 ${isRecording
                   ? "bg-red-500 text-white shadow-red-500/30 hover:bg-red-600"
                   : "bg-primary text-primary-foreground shadow-primary/20 hover:bg-primary/90"}`}
             >
               {isRecording && (
-                <span className="absolute inset-0 rounded-full animate-ping bg-red-400/40" />
+                <span className="absolute inset-0 rounded-full animate-ping bg-red-400/30" />
               )}
               <Mic2 className="w-4 h-4 relative z-10" />
-              <span className="relative z-10">{isRecording ? "Stop" : "Start Reciting"}</span>
+              <span className="relative z-10">
+                {isRecording ? "Stop & Check" : recitationResult ? "Try Again" : "Start Reciting"}
+              </span>
             </button>
             {isRecording && (
-              <p className="text-sm text-red-500 font-medium animate-pulse">🎙 Listening…</p>
+              <span className="text-sm text-red-500 font-medium animate-pulse">🎙 Listening…</span>
             )}
           </div>
 
@@ -965,101 +1054,51 @@ export default function Learn() {
             </p>
           )}
 
-          {/* Results */}
-          {recitationResult && recitationScore !== null && (
-            <motion.div
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="space-y-4"
-            >
-              {/* Score badge */}
+          {/* Final score + legend after stopping */}
+          {recitationResult && recitationScore !== null && !isRecording && (
+            <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
+              {/* Score row */}
               <div className={`flex items-center gap-2 text-sm font-semibold px-4 py-2 rounded-full w-fit
-                ${recitationScore >= 80
-                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                  : recitationScore >= 50
-                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                ${recitationScore >= 80 ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                  : recitationScore >= 50 ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
                   : "bg-red-500/10 text-red-500"}`}
               >
                 {recitationScore >= 80 ? "🌟" : recitationScore >= 50 ? "💪" : "🔄"}
                 {recitationScore >= 99
-                  ? "Perfect recitation! Well done!"
+                  ? "Perfect recitation! MashAllah!"
                   : `${recitationResult.filter(w => w.grade === 0).length} correct · ${recitationResult.filter(w => w.grade === 1).length} close · ${recitationResult.filter(w => w.grade === 2).length} missed`}
-              </div>
-
-              {/* Word-by-word breakdown */}
-              <div dir="rtl" lang="ar" className="flex flex-wrap gap-x-3 gap-y-4 py-1">
-                {recitationResult.map((w, i) => (
-                  <div key={i} className="flex flex-col items-center gap-1">
-                    <span
-                      className={`px-2 py-1 rounded-lg text-lg border transition-all leading-loose
-                        ${w.grade === 0
-                          ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
-                          : w.grade === 1
-                          ? "bg-amber-400/10 border-amber-400/40 text-amber-700 dark:text-amber-300"
-                          : "bg-red-500/10 border-red-400/30 text-red-600 dark:text-red-400"}`}
-                      style={{ fontFamily: "'Amiri', 'Scheherazade New', serif" }}
-                    >
-                      {w.word}
-                    </span>
-                    {/* Status label under each word */}
-                    <span className={`text-[10px] font-semibold tracking-wide
-                      ${w.grade === 0
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : w.grade === 1
-                        ? "text-amber-600 dark:text-amber-400"
-                        : "text-red-500"}`}
-                    >
-                      {w.grade === 0 ? "✓" : w.grade === 1 ? "~ close" : "✗ missed"}
-                    </span>
-                  </div>
-                ))}
               </div>
 
               {/* Legend */}
               <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />Correct
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />Small mistake
-                </span>
-                <span className="flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-red-500 inline-block" />Missed / wrong
-                </span>
+                <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />Correct</span>
+                <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />Close</span>
+                <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-red-500 inline-block" />Missed</span>
               </div>
 
-              {/* Contextual advice */}
-              {recitationScore < 99 && (
+              {/* Advice */}
+              {recitationScore < 85 && (
                 <p className="text-xs text-muted-foreground">
-                  {recitationResult.some(w => w.grade === 1)
-                    ? "Yellow words were close — a small pronunciation difference was detected. Focus on the vowel marks (diacritics) and try again."
-                    : "Red words were missed or sounded very different. Listen to the ayah once more, then recite."
-                  }
+                  {recitationResult.some(w => w.grade === 2)
+                    ? "Red words were missed. Listen to the ayah again and pay special attention to those words, then try again."
+                    : "Almost there! A few words were close. Listen carefully and try once more."}
                 </p>
               )}
 
-              <div className="flex gap-2 flex-wrap">
+              {recitationScore >= 85 && (
                 <button
-                  onClick={startRecitation}
-                  className="text-xs px-3 py-1.5 rounded-lg border border-border hover:border-primary/40 text-muted-foreground transition-all"
+                  onClick={() => markStepDone(2)}
+                  className="text-xs px-4 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-semibold hover:bg-emerald-500/20 transition-all"
                 >
-                  Try again
+                  ✓ Mark Step 2 as done
                 </button>
-                {recitationScore >= 75 && (
-                  <button
-                    onClick={() => markStepDone(2)}
-                    className="text-xs px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-semibold hover:bg-emerald-500/20 transition-all"
-                  >
-                    ✓ Mark as done
-                  </button>
-                )}
-              </div>
+              )}
             </motion.div>
           )}
 
-          {!recitationResult && !recitationError && !isRecording && (
+          {!recitationResult && !isRecording && words.length > 0 && (
             <p className="text-xs text-muted-foreground">
-              💡 Tip: Listen to the ayah 2–3 times first, then try reciting from memory.
+              💡 Read along with the words above as you recite — words will turn green as you say them correctly.
             </p>
           )}
         </div>
