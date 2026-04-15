@@ -383,9 +383,7 @@ export default function PlayGame() {
 
     if (correct) {
       const basePoints = mode === "both" ? 20 : 10;
-      const hintPenalty = (hintJuzUsed ? HINT_COST : 0) + (hintMakkiUsed ? HINT_COST : 0);
-      const versePenalty = moreVerseCount * MORE_VERSE_COST;
-      const earned = Math.max(0, basePoints - hintPenalty - versePenalty);
+      const earned = Math.max(0, basePoints);
       setScore(prev => prev + earned);
       setCorrectCount(prev => prev + 1);
     }
@@ -504,12 +502,14 @@ export default function PlayGame() {
     if (hintJuzUsed || !currentQuestion) return;
     setHintJuzUsed(true);
     setHintJuzValue(currentQuestion.juzNumber);
+    setScore(prev => Math.max(0, prev - HINT_COST));
   };
 
   const handleHintMakki = () => {
     if (hintMakkiUsed || !currentQuestion) return;
     setHintMakkiUsed(true);
     setHintMakkiValue(currentQuestion.revelationType === "Meccan" ? "Makki" : "Madani");
+    setScore(prev => Math.max(0, prev - HINT_COST));
   };
 
   const handleMoreVerse = async () => {
@@ -828,7 +828,7 @@ export default function PlayGame() {
           {(hintJuzUsed || hintMakkiUsed || moreVerseCount > 0 || hearMoreCount > 0) && (
             <div className="flex items-center gap-1 text-xs text-muted-foreground/60">
               <Lightbulb className="w-3 h-3" />
-              –{(hintJuzUsed ? HINT_COST : 0) + (hintMakkiUsed ? HINT_COST : 0) + (moreVerseCount + hearMoreCount) * MORE_VERSE_COST}pts penalty
+              –{(hintJuzUsed ? HINT_COST : 0) + (hintMakkiUsed ? HINT_COST : 0) + (moreVerseCount + hearMoreCount) * MORE_VERSE_COST}pts used
             </div>
           )}
         </div>
