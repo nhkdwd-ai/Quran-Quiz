@@ -106,6 +106,13 @@ export default function Learn() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioProgress, setAudioProgress] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const bismillahRef = useRef<HTMLAudioElement | null>(null);
+
+  // Word-by-word highlighting
+  const [words, setWords] = useState<string[]>([]);
+  const [currentWordIdx, setCurrentWordIdx] = useState(-1);
+  const [playingBismillah, setPlayingBismillah] = useState(false);
+  const [bismillahLoading, setBismillahLoading] = useState(false);
 
   // Step completion
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
@@ -134,6 +141,16 @@ export default function Learn() {
     setCurrentAyah(1);
   }, [level, surahs]);
 
+  // Split Arabic text into individual words for word-by-word highlighting
+  useEffect(() => {
+    if (arabicText) {
+      setWords(arabicText.split(/\s+/).filter(Boolean));
+      setCurrentWordIdx(-1);
+    } else {
+      setWords([]);
+    }
+  }, [arabicText]);
+
   // Load Arabic text when ayah changes
   const loadArabicText = useCallback(async (surahNum: number, ayahNum: number) => {
     setArabicLoading(true);
@@ -150,11 +167,20 @@ export default function Learn() {
     if (todaySurah) loadArabicText(todaySurah.number, currentAyah);
   }, [todaySurah, currentAyah, loadArabicText]);
 
-  // Load audio
+  // Track current word based on audio playback position
+  const handleAudioTimeUpdate = () => {
+    if (!audioRef.current?.duration || words.length === 0) return;
+    const progress = audioRef.current.currentTime / audioRef.current.duration;
+    setCurrentWordIdx(Math.min(Math.floor(progress * words.length), words.length - 1));
+    setAudioProgress(progress * 100);
+  };
+
+  // Load and play main ayah audio
   const loadAudio = useCallback(async (surahNum: number, ayahNum: number, reciterId: string) => {
     if (!audioRef.current) return;
     setAudioLoading(true);
     setIsPlaying(false);
+    setCurrentWordIdx(-1);
     try {
       const data = await getRandomAyahAudio(surahNum, ayahNum, reciterId);
       if (data?.audio && audioRef.current) {
@@ -169,43 +195,73 @@ export default function Learn() {
     }
   }, []);
 
+  // Load and play Bismillah, then chain into the main ayah
+  const loadBismillahAndPlay = useCallback(async () => {
+    if (!todaySurah || !bismillahRef.current) return;
+    setBismillahLoading(true);
+    try {
+      const data = await getRandomAyahAudio(1, 1, selectedReciter); // Al-Fatiha 1:1 = Basmala
+      if (data?.audio && bismillahRef.current) {
+        bismillahRef.current.src = proxiedAudioUrl(data.audio);
+        bismillahRef.current.load();
+        await bismillahRef.current.play();
+        setPlayingBismillah(true);
+      }
+    } catch {
+      // Bismillah failed — go straight to main audio
+      void loadAudio(todaySurah.number, currentAyah, selectedReciter);
+    } finally {
+      setBismillahLoading(false);
+    }
+  }, [todaySurah, selectedReciter, currentAyah, loadAudio]);
+
+  const stopAll = () => {
+    audioRef.current?.pause();
+    bismillahRef.current?.pause();
+    setIsPlaying(false);
+    setPlayingBismillah(false);
+  };
+
   const handlePlay = () => {
     if (!todaySurah) return;
-    if (isPlaying) {
-      audioRef.current?.pause();
-      setIsPlaying(false);
+    if (isPlaying || playingBismillah) {
+      stopAll();
     } else if (audioRef.current?.src) {
       audioRef.current.play().catch(() => {});
       setIsPlaying(true);
     } else {
-      loadAudio(todaySurah.number, currentAyah, selectedReciter);
+      // Surah 1 (Al-Fatiha) and Surah 9 (At-Tawbah) don't get a separate Bismillah
+      if (todaySurah.number !== 1 && todaySurah.number !== 9) {
+        void loadBismillahAndPlay();
+      } else {
+        void loadAudio(todaySurah.number, currentAyah, selectedReciter);
+      }
     }
+  };
+
+  const resetAudio = () => {
+    stopAll();
+    if (audioRef.current) { audioRef.current.src = ""; }
+    if (bismillahRef.current) { bismillahRef.current.src = ""; }
+    setAudioProgress(0);
+    setCurrentWordIdx(-1);
   };
 
   const handlePrevAyah = () => {
     if (!todaySurah || currentAyah <= 1) return;
     setCurrentAyah(a => a - 1);
-    setIsPlaying(false);
-    if (audioRef.current) { audioRef.current.pause(); audioRef.current.src = ""; }
-    setAudioProgress(0);
+    resetAudio();
   };
 
   const handleNextAyah = () => {
     if (!todaySurah || currentAyah >= todaySurah.numberOfAyahs) return;
     setCurrentAyah(a => a + 1);
-    setIsPlaying(false);
-    if (audioRef.current) { audioRef.current.pause(); audioRef.current.src = ""; }
-    setAudioProgress(0);
+    resetAudio();
   };
 
   const handleReciterChange = (id: string) => {
     setSelectedReciter(id);
-    if (isPlaying && audioRef.current) {
-      audioRef.current.pause();
-      setIsPlaying(false);
-      audioRef.current.src = "";
-      setAudioProgress(0);
-    }
+    resetAudio();
   };
 
   const markStepDone = (step: number) => {
@@ -284,17 +340,20 @@ export default function Learn() {
 
   return (
     <div className="flex-1 container mx-auto max-w-3xl px-4 py-8 flex flex-col gap-6">
+      {/* Hidden audio elements */}
+      <audio
+        ref={bismillahRef}
+        onEnded={() => {
+          setPlayingBismillah(false);
+          if (todaySurah) void loadAudio(todaySurah.number, currentAyah, selectedReciter);
+        }}
+      />
       <audio
         ref={audioRef}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
-        onEnded={() => { setIsPlaying(false); markStepDone(1); setAudioProgress(0); }}
-        onTimeUpdate={() => {
-          if (audioRef.current?.duration) {
-            const p = (audioRef.current.currentTime / audioRef.current.duration) * 100;
-            setAudioProgress(isNaN(p) ? 0 : p);
-          }
-        }}
+        onEnded={() => { setIsPlaying(false); markStepDone(1); setAudioProgress(0); setCurrentWordIdx(-1); }}
+        onTimeUpdate={handleAudioTimeUpdate}
       />
 
       {/* Header */}
@@ -373,41 +432,111 @@ export default function Learn() {
             </div>
           </div>
 
-          {/* Arabic text */}
-          <div className="mb-4 min-h-[3rem]">
-            {arabicLoading ? (
-              <div className="h-8 bg-muted/40 rounded-full animate-pulse w-4/5 ml-auto" />
-            ) : arabicText ? (
-              <p dir="rtl" lang="ar" className="text-2xl leading-loose text-foreground font-medium text-right"
-                style={{ fontFamily: "'Amiri', 'Noto Naskh Arabic', serif" }}>
-                {arabicText}
-              </p>
-            ) : null}
+          {/* ── Mushaf-style Quran page display ── */}
+          <div className="mb-5 rounded-2xl border border-amber-300/40 dark:border-amber-700/30 bg-[#fdf6e3] dark:bg-[#1a160d] overflow-hidden">
+            {/* Decorative top border */}
+            <div className="h-1.5 bg-gradient-to-r from-amber-700/40 via-amber-500/60 to-amber-700/40" />
+
+            <div className="px-6 py-5">
+              {/* Bismillah — shown for all surahs except At-Tawbah (9) */}
+              {todaySurah.number !== 9 && (
+                <div className={`text-center mb-5 pb-4 border-b border-amber-400/30 transition-colors ${playingBismillah ? 'text-primary' : 'text-amber-900 dark:text-amber-100'}`}>
+                  <p
+                    dir="rtl" lang="ar"
+                    className="text-3xl leading-[4rem] tracking-wide select-none"
+                    style={{ fontFamily: "'Amiri', 'Scheherazade New', 'Noto Naskh Arabic', serif" }}
+                  >
+                    بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
+                  </p>
+                  {playingBismillah && (
+                    <p className="text-xs text-primary/80 mt-1 animate-pulse font-medium">🎙️ Reciting Bismillah…</p>
+                  )}
+                </div>
+              )}
+
+              {/* Word-by-word ayah text */}
+              {arabicLoading ? (
+                <div className="space-y-4 py-4">
+                  <div className="h-9 bg-amber-900/10 rounded-full animate-pulse w-full" />
+                  <div className="h-9 bg-amber-900/10 rounded-full animate-pulse w-3/4 ml-auto" />
+                </div>
+              ) : words.length > 0 ? (
+                <div dir="rtl" lang="ar" className="flex flex-wrap justify-center gap-x-3 gap-y-5 py-2">
+                  {words.map((word, i) => (
+                    <motion.span
+                      key={`${currentAyah}-${i}`}
+                      className={`
+                        inline-block text-[1.7rem] leading-[3.2rem] select-none cursor-default
+                        transition-all duration-150
+                        ${i === currentWordIdx
+                          ? 'text-primary underline decoration-primary decoration-[2.5px] underline-offset-[6px] scale-110 font-bold'
+                          : i < currentWordIdx
+                          ? 'text-amber-700/50 dark:text-amber-300/40'
+                          : 'text-amber-900 dark:text-amber-100'}
+                      `}
+                      style={{ fontFamily: "'Amiri', 'Scheherazade New', 'Noto Naskh Arabic', serif" }}
+                      animate={i === currentWordIdx ? { scale: 1.1 } : { scale: 1 }}
+                      transition={{ type: "spring", stiffness: 400, damping: 25 }}
+                    >
+                      {word}
+                    </motion.span>
+                  ))}
+                  {/* Ayah number marker */}
+                  <span
+                    className="inline-block text-2xl text-amber-600/70 dark:text-amber-400/60 self-center"
+                    style={{ fontFamily: "'Amiri', serif" }}
+                  >
+                    ﴿{currentAyah}﴾
+                  </span>
+                </div>
+              ) : null}
+            </div>
+
+            {/* Decorative bottom border */}
+            <div className="h-1.5 bg-gradient-to-r from-amber-700/40 via-amber-500/60 to-amber-700/40" />
           </div>
 
           {/* Audio player */}
-          <div className="space-y-2">
-            <div className="h-1.5 bg-muted/40 rounded-full overflow-hidden">
+          <div className="space-y-3">
+            <div className="h-1.5 bg-amber-200/40 dark:bg-amber-900/30 rounded-full overflow-hidden">
               <motion.div
                 style={{ width: `${audioProgress}%` }}
-                className="h-full bg-primary rounded-full transition-all duration-300"
+                className="h-full bg-primary rounded-full transition-all duration-200"
               />
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
               <button
                 onClick={handlePlay}
-                disabled={audioLoading}
+                disabled={audioLoading || bismillahLoading}
                 className="flex items-center gap-2 px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-all shadow-lg shadow-primary/20 disabled:opacity-60"
               >
-                {audioLoading
+                {audioLoading || bismillahLoading
                   ? <Loader2 className="w-4 h-4 animate-spin" />
-                  : isPlaying
+                  : (isPlaying || playingBismillah)
                   ? <Pause className="w-4 h-4" />
                   : <Play className="w-4 h-4" />}
-                {audioLoading ? "Loading…" : isPlaying ? "Pause" : "▶ Play Ayah"}
+                {bismillahLoading
+                  ? "Loading Bismillah…"
+                  : playingBismillah
+                  ? "Pause"
+                  : audioLoading
+                  ? "Loading…"
+                  : isPlaying
+                  ? "Pause"
+                  : todaySurah.number !== 1 && todaySurah.number !== 9
+                  ? "▶ Play with Bismillah"
+                  : "▶ Play Ayah"}
               </button>
               <p className="text-xs text-muted-foreground">
-                {isPlaying ? "🎧 Listen and follow along with the Arabic" : "Press play to start"}
+                {playingBismillah
+                  ? "🕌 Bismillah — ayah follows automatically"
+                  : isPlaying
+                  ? "🎧 Follow the underlined word as it reads"
+                  : currentWordIdx >= 0
+                  ? "✓ Played — press again to replay"
+                  : todaySurah.number !== 1 && todaySurah.number !== 9
+                  ? "Bismillah plays first, then the ayah"
+                  : "Press play to start"}
               </p>
             </div>
           </div>
