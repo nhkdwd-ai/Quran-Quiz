@@ -173,6 +173,73 @@ export default function Home() {
         </p>
       </motion.div>
 
+      {/* ── Streak hero banner ── */}
+      <motion.div
+        initial={{ opacity: 0, scale: 0.97 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ delay: 0.08, type: "spring", stiffness: 280, damping: 22 }}
+        className="w-full max-w-4xl mb-5"
+      >
+        {streak >= 2 ? (
+          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-orange-500/20 via-amber-500/15 to-yellow-500/10 border border-orange-500/30 px-6 py-4 flex items-center gap-4">
+            <div className="absolute inset-0 pointer-events-none" style={{ backgroundImage: "radial-gradient(ellipse at 10% 50%, rgba(251,146,60,0.18) 0%, transparent 60%)" }} />
+            <motion.span
+              animate={{ scale: [1, 1.15, 1] }}
+              transition={{ repeat: Infinity, duration: 2, ease: "easeInOut" }}
+              className="text-4xl select-none"
+            >🔥</motion.span>
+            <div className="flex-1 min-w-0">
+              <p className="text-lg font-bold text-orange-600 dark:text-orange-400">
+                You're on a <span className="text-2xl">{streak}</span> day streak!
+              </p>
+              <p className="text-sm text-orange-700/70 dark:text-orange-300/70 mt-0.5">
+                {dailyDone ? "Daily complete ✅ — Come back tomorrow to keep the flame alive." : "Play today's challenge to keep your streak going!"}
+              </p>
+            </div>
+            {!dailyDone && (
+              <button
+                onClick={handleDaily}
+                className="flex-shrink-0 bg-orange-500 hover:bg-orange-600 text-white text-sm font-bold px-4 py-2 rounded-xl transition-all shadow-lg shadow-orange-500/30"
+              >
+                Play Now
+              </button>
+            )}
+          </div>
+        ) : streak === 1 ? (
+          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-amber-500/15 via-card/80 to-card/60 border border-amber-500/25 px-6 py-4 flex items-center gap-4">
+            <span className="text-3xl select-none">🔥</span>
+            <div className="flex-1 min-w-0">
+              <p className="text-base font-bold text-amber-600 dark:text-amber-400">Day 1 streak started!</p>
+              <p className="text-sm text-muted-foreground mt-0.5">
+                {dailyDone ? "Come back tomorrow for a new challenge to keep it going." : "Complete today's challenge to lock in your streak."}
+              </p>
+            </div>
+            {!dailyDone && (
+              <button
+                onClick={handleDaily}
+                className="flex-shrink-0 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold px-4 py-2 rounded-xl transition-all"
+              >
+                Play Now
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="rounded-2xl bg-card/50 border border-border/50 px-6 py-4 flex items-center gap-4">
+            <span className="text-3xl select-none text-muted-foreground/50">🔥</span>
+            <div className="flex-1 min-w-0">
+              <p className="text-base font-semibold">No streak yet</p>
+              <p className="text-sm text-muted-foreground mt-0.5">Play today's challenge to start your streak!</p>
+            </div>
+            <button
+              onClick={handleDaily}
+              className="flex-shrink-0 bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-bold px-4 py-2 rounded-xl transition-all"
+            >
+              Start Now
+            </button>
+          </div>
+        )}
+      </motion.div>
+
       {/* Streak + Daily row */}
       <motion.div
         initial={{ opacity: 0, y: 10 }}
