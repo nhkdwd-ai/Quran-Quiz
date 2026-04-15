@@ -97,6 +97,7 @@ export default function Learn() {
   const [surahs, setSurahs] = useState<Surah[]>([]);
   const [todaySurah, setTodaySurah] = useState<Surah | null>(null);
   const [currentAyah, setCurrentAyah] = useState(1);
+  const currentAyahRef = useRef(1); // kept in sync so bismillah onEnded always has the correct ayah
   const [arabicText, setArabicText] = useState<string | null>(null);
   const [arabicLoading, setArabicLoading] = useState(false);
   const [translation, setTranslation] = useState<string | null>(null);
@@ -278,12 +279,12 @@ export default function Learn() {
         setPlayingBismillah(true);
       }
     } catch {
-      // Bismillah failed — go straight to main audio
-      void loadAudio(todaySurah.number, currentAyah, selectedReciter);
+      // Bismillah failed — go straight to main audio (use ref so value is always current)
+      void loadAudio(todaySurah.number, currentAyahRef.current, selectedReciter);
     } finally {
       setBismillahLoading(false);
     }
-  }, [todaySurah, selectedReciter, currentAyah, loadAudio]);
+  }, [todaySurah, selectedReciter, loadAudio]);
 
   const stopAll = () => {
     audioRef.current?.pause();
@@ -291,6 +292,30 @@ export default function Learn() {
     setIsPlaying(false);
     setPlayingBismillah(false);
   };
+
+  const resetAudio = () => {
+    stopAll();
+    if (audioRef.current) { audioRef.current.src = ""; }
+    if (bismillahRef.current) { bismillahRef.current.src = ""; }
+    setAudioProgress(0);
+    setCurrentWordIdx(-1);
+  };
+
+  // Navigate to a specific ayah number and immediately start playing it
+  const goToAyah = useCallback((ayahNum: number) => {
+    if (!todaySurah) return;
+    currentAyahRef.current = ayahNum;
+    setCurrentAyah(ayahNum);
+    resetAudio();
+    audioDurationRef.current = 0;
+    const needsBismillah = ayahNum === 1 && todaySurah.number !== 1 && todaySurah.number !== 9;
+    if (needsBismillah) {
+      void loadBismillahAndPlay();
+    } else {
+      void loadAudio(todaySurah.number, ayahNum, selectedReciter);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [todaySurah, selectedReciter, loadAudio, loadBismillahAndPlay]);
 
   const handlePlay = () => {
     if (!todaySurah) return;
@@ -305,6 +330,7 @@ export default function Learn() {
       // For ayah 2+ just start the recitation immediately.
       // Al-Fatiha (1) — first ayah IS the Bismillah, don't double it.
       // At-Tawbah (9) — traditionally has no Bismillah at all.
+      currentAyahRef.current = currentAyah;
       const shouldPlayBismillah =
         currentAyah === 1 &&
         todaySurah.number !== 1 &&
@@ -317,24 +343,14 @@ export default function Learn() {
     }
   };
 
-  const resetAudio = () => {
-    stopAll();
-    if (audioRef.current) { audioRef.current.src = ""; }
-    if (bismillahRef.current) { bismillahRef.current.src = ""; }
-    setAudioProgress(0);
-    setCurrentWordIdx(-1);
-  };
-
   const handlePrevAyah = () => {
     if (!todaySurah || currentAyah <= 1) return;
-    setCurrentAyah(a => a - 1);
-    resetAudio();
+    goToAyah(currentAyah - 1);
   };
 
   const handleNextAyah = () => {
     if (!todaySurah || currentAyah >= todaySurah.numberOfAyahs) return;
-    setCurrentAyah(a => a + 1);
-    resetAudio();
+    goToAyah(currentAyah + 1);
   };
 
   const handleReciterChange = (id: string) => {
@@ -423,7 +439,8 @@ export default function Learn() {
         ref={bismillahRef}
         onEnded={() => {
           setPlayingBismillah(false);
-          if (todaySurah) void loadAudio(todaySurah.number, currentAyah, selectedReciter);
+          // Use ref so we always load the correct ayah regardless of render cycle
+          if (todaySurah) void loadAudio(todaySurah.number, currentAyahRef.current, selectedReciter);
         }}
       />
       <audio
