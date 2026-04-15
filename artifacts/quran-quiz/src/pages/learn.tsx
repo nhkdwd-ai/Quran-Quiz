@@ -641,10 +641,24 @@ export default function Learn() {
           <p className="text-sm text-muted-foreground">
             Read the Arabic text above carefully. Look up the meaning in a translation if you have one. Try to understand what the ayah is saying.
           </p>
+          {/* Physical Quran / Quran.com callout */}
+          <div className="flex items-start gap-3 bg-amber-50/60 dark:bg-amber-950/20 border border-amber-300/40 dark:border-amber-700/30 rounded-xl p-3.5">
+            <span className="text-2xl flex-shrink-0">📖</span>
+            <div className="space-y-1.5">
+              <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">Follow along in a physical Quran</p>
+              <p className="text-xs text-amber-800/80 dark:text-amber-300/70 leading-relaxed">
+                Reading from a real mushaf builds a stronger connection. If you don't have one yet, consider buying a copy — any bookshop or Islamic centre will have one.
+              </p>
+              <p className="text-xs text-amber-800/80 dark:text-amber-300/70 leading-relaxed">
+                You can also follow along on <a href="https://quran.com" target="_blank" rel="noopener noreferrer" className="font-semibold underline hover:text-primary transition-colors">Quran.com</a> — it has a beautiful mushaf view with word-by-word translation.
+              </p>
+            </div>
+          </div>
+
           <div className="bg-muted/30 rounded-xl p-3 space-y-2">
             <p className="text-xs font-semibold text-muted-foreground">💡 Learning tips for this ayah:</p>
             <ul className="text-xs text-muted-foreground space-y-1">
-              <li>• Read the ayah number by number in the audio — don't rush</li>
+              <li>• Read the ayah slowly, number by number — don't rush</li>
               <li>• Look at the Arabic text while listening to connect sounds with letters</li>
               <li>• If a word is unclear, look it up in a Quran vocabulary app</li>
             </ul>
@@ -654,10 +668,10 @@ export default function Learn() {
               href={`https://quran.com/${todaySurah.number}/${currentAyah}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline"
+              className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline font-medium"
             >
               <BookOpen className="w-3 h-3" />
-              View on Quran.com with full translation →
+              View {todaySurah.englishName} {currentAyah} on Quran.com →
             </a>
           )}
         </div>
@@ -723,11 +737,28 @@ export default function Learn() {
           </div>
 
           {/* Teacher emphasis */}
-          <div className="mb-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-4">
+          <div className="mb-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-4">
             <p className="text-sm font-bold text-emerald-800 dark:text-emerald-200 mb-1">👨‍🏫 Always Seek a Teacher First</p>
             <p className="text-sm text-emerald-800/80 dark:text-emerald-200/80">
               The Quran was transmitted from teacher to student for 1400+ years. A qualified teacher (ustadh) is the best way to learn correct pronunciation and tajweed. If possible, join your local masjid's Quran classes or find an online Quran teacher.
             </p>
+          </div>
+
+          {/* Physical Quran tip */}
+          <div className="mb-4 flex items-start gap-3 bg-amber-500/8 border border-amber-400/25 rounded-xl p-4">
+            <span className="text-xl flex-shrink-0">📗</span>
+            <div>
+              <p className="text-sm font-bold text-amber-900 dark:text-amber-200 mb-1">Get a Physical Quran</p>
+              <p className="text-xs text-amber-800/80 dark:text-amber-300/70 leading-relaxed">
+                Having a real mushaf in your hands makes a big difference. Buy one from a bookshop, your local Islamic centre, or online.
+                You can also use{" "}
+                <a href="https://quran.com" target="_blank" rel="noopener noreferrer"
+                  className="font-semibold underline hover:opacity-80 transition-opacity">
+                  Quran.com
+                </a>{" "}
+                which has a free digital mushaf with tajweed colour-coding and word-by-word translation.
+              </p>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
