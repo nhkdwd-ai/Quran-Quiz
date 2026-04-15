@@ -265,11 +265,19 @@ export default function Learn() {
     if (isPlaying || playingBismillah) {
       stopAll();
     } else if (audioRef.current?.src) {
+      // Resume paused audio
       audioRef.current.play().catch(() => {});
       setIsPlaying(true);
     } else {
-      // Surah 1 (Al-Fatiha) and Surah 9 (At-Tawbah) don't get a separate Bismillah
-      if (todaySurah.number !== 1 && todaySurah.number !== 9) {
+      // Bismillah is only played once, before the very first ayah of the surah.
+      // For ayah 2+ just start the recitation immediately.
+      // Al-Fatiha (1) — first ayah IS the Bismillah, don't double it.
+      // At-Tawbah (9) — traditionally has no Bismillah at all.
+      const shouldPlayBismillah =
+        currentAyah === 1 &&
+        todaySurah.number !== 1 &&
+        todaySurah.number !== 9;
+      if (shouldPlayBismillah) {
         void loadBismillahAndPlay();
       } else {
         void loadAudio(todaySurah.number, currentAyah, selectedReciter);
@@ -575,7 +583,7 @@ export default function Learn() {
                   ? "Loading…"
                   : isPlaying
                   ? "Pause"
-                  : todaySurah.number !== 1 && todaySurah.number !== 9
+                  : (currentAyah === 1 && todaySurah.number !== 1 && todaySurah.number !== 9)
                   ? "▶ Play with Bismillah"
                   : "▶ Play Ayah"}
               </button>
@@ -586,7 +594,7 @@ export default function Learn() {
                   ? "🎧 Follow the underlined word as it reads"
                   : currentWordIdx >= 0
                   ? "✓ Played — press again to replay"
-                  : todaySurah.number !== 1 && todaySurah.number !== 9
+                  : (currentAyah === 1 && todaySurah.number !== 1 && todaySurah.number !== 9)
                   ? "Bismillah plays first, then the ayah"
                   : "Press play to start"}
               </p>
