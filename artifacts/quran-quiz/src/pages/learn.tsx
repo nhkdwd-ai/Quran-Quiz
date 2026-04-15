@@ -115,6 +115,8 @@ export default function Learn() {
   const [currentWordIdx, setCurrentWordIdx] = useState(-1);
   const [playingBismillah, setPlayingBismillah] = useState(false);
   const [bismillahLoading, setBismillahLoading] = useState(false);
+  // Precomputed cumulative timing thresholds (character-length weighted) — avoids recomputing on every timeupdate
+  const wordThresholdsRef = useRef<number[]>([]);
 
   // Step completion
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
@@ -143,15 +145,37 @@ export default function Learn() {
     setCurrentAyah(1);
   }, [level, surahs]);
 
-  // Split Arabic text into individual words for word-by-word highlighting
+  // Split Arabic text into individual words, stripping Bismillah prefix that the
+  // alquran.cloud API prepends to the first ayah of every surah (except Al-Fatiha
+  // where ayah 1 IS the Bismillah, and At-Tawbah which has no Bismillah at all).
   useEffect(() => {
-    if (arabicText) {
-      setWords(arabicText.split(/\s+/).filter(Boolean));
+    if (arabicText && todaySurah) {
+      let raw = arabicText;
+      if (todaySurah.number !== 1 && todaySurah.number !== 9) {
+        // Strip leading Bismillah (always 4 tokens: بِسْمِ + ٱللَّهِ + ٱلرَّحْمَٰنِ + ٱلرَّحِيمِ)
+        // Match any Unicode variant — strip diacritics for the check only
+        const stripped = raw.replace(/^[\u064B-\u065F\u0670]*/u, ""); // lead mark
+        const tokens = stripped.split(/\s+/);
+        const firstClean = (tokens[0] ?? "").replace(/[\u064B-\u065F\u0670\u0671]/g, "");
+        if (firstClean.startsWith("بسم") && tokens.length > 4) {
+          raw = tokens.slice(4).join(" ");
+        }
+      }
+      const ws = raw.split(/\s+/).filter(Boolean);
+      setWords(ws);
       setCurrentWordIdx(-1);
+
+      // Precompute cumulative timing thresholds weighted by visible character length
+      // (diacritics stripped) — longer consonant clusters ≈ longer pronunciation
+      const lengths = ws.map(w => Math.max(1, w.replace(/[\u064B-\u065F\u0670\u0671]/g, "").length));
+      const total = lengths.reduce((a, b) => a + b, 0);
+      let running = 0;
+      wordThresholdsRef.current = lengths.map(l => { running += l / total; return running; });
     } else {
       setWords([]);
+      wordThresholdsRef.current = [];
     }
-  }, [arabicText]);
+  }, [arabicText, todaySurah]);
 
   // Load Arabic text + English translation when ayah changes
   const loadArabicText = useCallback(async (surahNum: number, ayahNum: number) => {
@@ -176,12 +200,17 @@ export default function Learn() {
     if (todaySurah) loadArabicText(todaySurah.number, currentAyah);
   }, [todaySurah, currentAyah, loadArabicText]);
 
-  // Track current word based on audio playback position
+  // Track current word based on audio playback position using precomputed weighted thresholds
   const handleAudioTimeUpdate = () => {
-    if (!audioRef.current?.duration || words.length === 0) return;
-    const progress = audioRef.current.currentTime / audioRef.current.duration;
-    setCurrentWordIdx(Math.min(Math.floor(progress * words.length), words.length - 1));
+    const audio = audioRef.current;
+    if (!audio?.duration || isNaN(audio.duration) || words.length === 0) return;
+    const progress = audio.currentTime / audio.duration;
     setAudioProgress(progress * 100);
+    const thresholds = wordThresholdsRef.current;
+    if (thresholds.length === 0) return;
+    // Find the first threshold the progress hasn't yet crossed → that's the current word
+    const idx = thresholds.findIndex(t => progress < t);
+    setCurrentWordIdx(idx === -1 ? words.length - 1 : idx);
   };
 
   // Load and play main ayah audio
