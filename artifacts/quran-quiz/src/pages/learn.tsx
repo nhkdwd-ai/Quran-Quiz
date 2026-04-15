@@ -6,7 +6,7 @@ import {
   BookOpen, Mic2, CheckCircle2, Circle, Loader2, Volume2, GraduationCap,
 } from "lucide-react";
 import {
-  getSurahs, getAyahText, getRandomAyahAudio, proxiedAudioUrl,
+  getSurahs, getAyahText, getAyahTranslation, getRandomAyahAudio, proxiedAudioUrl,
   type Surah,
 } from "@/lib/quran-api";
 import { Button } from "@/components/ui/button";
@@ -99,6 +99,8 @@ export default function Learn() {
   const [currentAyah, setCurrentAyah] = useState(1);
   const [arabicText, setArabicText] = useState<string | null>(null);
   const [arabicLoading, setArabicLoading] = useState(false);
+  const [translation, setTranslation] = useState<string | null>(null);
+  const [translationLoading, setTranslationLoading] = useState(false);
 
   // Audio
   const [selectedReciter, setSelectedReciter] = useState("ar.husary");
@@ -151,15 +153,22 @@ export default function Learn() {
     }
   }, [arabicText]);
 
-  // Load Arabic text when ayah changes
+  // Load Arabic text + English translation when ayah changes
   const loadArabicText = useCallback(async (surahNum: number, ayahNum: number) => {
     setArabicLoading(true);
+    setTranslationLoading(true);
     setArabicText(null);
+    setTranslation(null);
     try {
-      const data = await getAyahText(surahNum, ayahNum);
-      setArabicText(data?.text ?? null);
+      const [textData, transl] = await Promise.all([
+        getAyahText(surahNum, ayahNum),
+        getAyahTranslation(surahNum, ayahNum),
+      ]);
+      setArabicText(textData?.text ?? null);
+      setTranslation(transl);
     } catch { /* silent */ } finally {
       setArabicLoading(false);
+      setTranslationLoading(false);
     }
   }, []);
 
@@ -448,9 +457,9 @@ export default function Learn() {
                   >
                     بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
                   </p>
-                  {playingBismillah && (
-                    <p className="text-xs text-primary/80 mt-1 animate-pulse font-medium">🎙️ Reciting Bismillah…</p>
-                  )}
+                  <p className={`text-sm italic mt-1 transition-colors ${playingBismillah ? 'text-primary/80 animate-pulse font-medium' : 'text-amber-700/70 dark:text-amber-300/60'}`}>
+                    {playingBismillah ? "🎙️ Reciting Bismillah…" : "In the name of Allah, the Most Gracious, the Most Merciful"}
+                  </p>
                 </div>
               )}
 
@@ -490,6 +499,20 @@ export default function Learn() {
                   </span>
                 </div>
               ) : null}
+
+              {/* English translation */}
+              <div className="mt-5 pt-4 border-t border-amber-400/25">
+                {translationLoading ? (
+                  <div className="h-4 bg-amber-900/10 rounded-full animate-pulse w-4/5 mx-auto" />
+                ) : translation ? (
+                  <p className="text-sm text-center leading-relaxed text-amber-800/80 dark:text-amber-200/70 italic">
+                    "{translation}"
+                  </p>
+                ) : null}
+                <p className="text-[10px] text-center text-amber-600/50 dark:text-amber-400/40 mt-2 tracking-wide">
+                  Saheeh International · {todaySurah.englishName} {currentAyah}
+                </p>
+              </div>
             </div>
 
             {/* Decorative bottom border */}
