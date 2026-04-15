@@ -397,6 +397,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "both_master",  emoji: "🏆", title: "Double Expert",  description: "Score 100+ pts in Guess Both" },
   { id: "weak_spots",   emoji: "🎯", title: "Self-Aware",     description: "Complete a Weak Spots session" },
   { id: "daily_done",   emoji: "📅", title: "Daily Devotee",  description: "Complete a Daily Challenge" },
+  { id: "trainer",      emoji: "🧠", title: "Dedicated Trainer", description: "Complete a Personal Training session" },
 ];
 
 export function getUnlockedAchievements(): Set<string> {
@@ -458,4 +459,42 @@ export function getTopMistakes(
       const surah = surahs.find(s => s.number === Number(numStr));
       return surah ? [{ surah, times }] : [];
     });
+}
+
+/**
+ * Returns a pool of surahs weighted by mistake count.
+ * A surah with 3 mistakes appears 3× more often than one with 1 mistake.
+ * Also includes neighboring surahs (±2) at 1× weight so players encounter
+ * "similar" context and not just the exact verses they failed on.
+ */
+export function getMistakeWeightedPool(surahs: Surah[]): Surah[] {
+  const m = getMistakes();
+  const pool: Surah[] = [];
+  const addedNeighbors = new Set<number>();
+
+  for (const [numStr, count] of Object.entries(m)) {
+    if (count <= 0) continue;
+    const surah = surahs.find(s => s.number === Number(numStr));
+    if (!surah) continue;
+
+    // Add the mistake surah weighted by count (capped at 5× to avoid monopoly)
+    for (let i = 0; i < Math.min(count, 5); i++) pool.push(surah);
+
+    // Add neighboring surahs once each for contextual exposure
+    for (const delta of [-2, -1, 1, 2]) {
+      const neighborNum = surah.number + delta;
+      if (neighborNum < 1 || neighborNum > 114) continue;
+      if (addedNeighbors.has(neighborNum)) continue;
+      const neighbor = surahs.find(s => s.number === neighborNum);
+      if (neighbor) { pool.push(neighbor); addedNeighbors.add(neighborNum); }
+    }
+  }
+
+  return pool;
+}
+
+/** Total mistake count across all surahs */
+export function getTotalMistakeCount(): number {
+  const m = getMistakes();
+  return Object.values(m).reduce((a, b) => a + b, 0);
 }

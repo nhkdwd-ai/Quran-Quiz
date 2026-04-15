@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import {
   isDailyChallengeDone, getStreak, getTopMistakes, getSurahs,
   getPersonalStats, getUnlockedAchievements, ACHIEVEMENTS,
-  getDailyAyahInfo, getAyahDetails,
+  getDailyAyahInfo, getAyahDetails, getTotalMistakeCount,
   type Surah, type PersonalStats, type Difficulty, type JuzFilter, type AyahDetails,
 } from "@/lib/quran-api";
 
@@ -102,6 +102,8 @@ export default function Home() {
   const [stats, setStats] = useState<PersonalStats>({ gamesPlayed: 0, bestScore: 0, totalCorrect: 0, totalQuestions: 0 });
   const [unlockedIds, setUnlockedIds] = useState<Set<string>>(new Set());
 
+  const [trainingMistakeCount, setTrainingMistakeCount] = useState(0);
+
   // Ayah of the Day
   const [dailyAyah, setDailyAyah] = useState<AyahDetails | null>(null);
   const [ayahLoading, setAyahLoading] = useState(true);
@@ -117,6 +119,7 @@ export default function Home() {
     getSurahs().then(surahs => {
       setWeakSpots(getTopMistakes(surahs, 6));
     }).catch(() => {});
+    setTrainingMistakeCount(getTotalMistakeCount());
     getAyahDetails(dailyAyahInfo.surah, dailyAyahInfo.ayah).then(d => {
       setDailyAyah(d);
       setAyahLoading(false);
@@ -145,6 +148,10 @@ export default function Home() {
   const handleWeakSpots = () => {
     const effectiveJuz = difficulty === "easy" && juzFilter === "all" ? "last5" : juzFilter;
     setLocation(`/play?mode=surah&difficulty=${difficulty}&juz=${effectiveJuz}&weak=true`);
+  };
+
+  const handleTraining = () => {
+    setLocation(`/play?mode=surah&difficulty=${difficulty}&juz=all&training=true`);
   };
 
   return (
@@ -386,6 +393,46 @@ export default function Home() {
                 </div>
               ))}
             </div>
+          </div>
+        </motion.div>
+      )}
+
+      {/* Personal Training Mode */}
+      {trainingMistakeCount > 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.19 }}
+          className="w-full max-w-4xl mb-6"
+        >
+          <div
+            className="relative overflow-hidden rounded-2xl border-2 border-purple-500/30 bg-gradient-to-br from-purple-500/10 via-card/80 to-card/60 px-5 py-4 flex items-center justify-between gap-3 hover:border-purple-500/50 cursor-pointer transition-all"
+            onClick={handleTraining}
+          >
+            <div className="absolute inset-0 pointer-events-none opacity-5" style={{ backgroundImage: "radial-gradient(circle at 20% 50%, #a855f7 0%, transparent 60%)" }} />
+            <div className="flex items-center gap-3 min-w-0 relative z-10">
+              <div className="w-11 h-11 rounded-xl bg-purple-500/15 flex items-center justify-center flex-shrink-0">
+                <span className="text-xl">🧠</span>
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-bold text-sm text-purple-700 dark:text-purple-300">Personal Training</span>
+                  <Badge className="text-xs bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20">
+                    {trainingMistakeCount} mistake{trainingMistakeCount !== 1 ? "s" : ""} to fix
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                  Revisit your wrong answers · similar ayahs · full surah range
+                </p>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              className="flex-shrink-0 relative z-10 bg-purple-600 hover:bg-purple-700 text-white border-0"
+              onClick={e => { e.stopPropagation(); handleTraining(); }}
+            >
+              Train Now
+            </Button>
           </div>
         </motion.div>
       )}

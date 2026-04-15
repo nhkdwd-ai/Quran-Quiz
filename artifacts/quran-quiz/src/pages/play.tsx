@@ -13,6 +13,7 @@ import {
   RECITERS, getRandomInt, getRandomItems, filterSurahsByJuz,
   getRandomSurahWeighted, getSimilarReciters, SURAH_TO_JUZ, CLIP_SECONDS,
   createSeededRandom, generateChallengeSeed, seededInt, seededItems, seededSurahWeighted,
+  getMistakeWeightedPool,
   type Surah, type AyahResponse, type Difficulty, type JuzFilter,
 } from "@/lib/quran-api";
 import { toPng } from "html-to-image";
@@ -59,6 +60,7 @@ export default function PlayGame() {
   const juzFilter = (searchParams.get("juz") || "all") as JuzFilter;
   const isDaily = searchParams.get("daily") === "true";
   const isWeak = searchParams.get("weak") === "true";
+  const isTraining = searchParams.get("training") === "true";
   const TOTAL_QUESTIONS = isDaily ? 5 : 10;
 
   const [surahs, setSurahs] = useState<Surah[]>([]);
@@ -209,9 +211,13 @@ export default function PlayGame() {
       audioRef.current.src = "";
     }
 
-    // In weak mode, restrict pool to surahs the user has previously got wrong
+    // Choose question pool based on mode
     let pool: Surah[];
-    if (isWeak) {
+    if (isTraining) {
+      // Training: mistake-weighted pool + neighboring surahs for context
+      const trainingPool = getMistakeWeightedPool(surahsList);
+      pool = trainingPool.length >= 4 ? trainingPool : surahsList;
+    } else if (isWeak) {
       const mistakes = getMistakes();
       const weakSurahs = surahsList.filter(s => (mistakes[s.number] ?? 0) > 0);
       pool = weakSurahs.length >= 4 ? weakSurahs : surahsList;
@@ -228,9 +234,9 @@ export default function PlayGame() {
         const maxAyah = mode === "continue"
           ? targetSurah.numberOfAyahs - 1
           : targetSurah.numberOfAyahs;
-        // Hafiz mode: pick from anywhere in the surah (not just opening ayahs)
+        // Hafiz mode + Training: pick from anywhere in the surah (full range = harder)
         // Easy/Normal: cap at ayah 20 so the clip is from a recognisable part
-        const ayahCap = difficulty === "hard" ? maxAyah : Math.min(maxAyah, 20);
+        const ayahCap = (difficulty === "hard" || isTraining) ? maxAyah : Math.min(maxAyah, 20);
         const targetAyahNum = seededInt(1, Math.max(1, ayahCap), rng);
         const targetReciter = RECITERS[seededInt(0, RECITERS.length - 1, rng)];
 
@@ -576,6 +582,7 @@ export default function PlayGame() {
         if (difficulty === "hard") tryUnlock("hafiz_mode");
         if (mode === "both" && score >= 100) tryUnlock("both_master");
         if (isWeak) tryUnlock("weak_spots");
+        if (isTraining) tryUnlock("trainer");
         if (isDaily) tryUnlock("daily_done");
         if (newStreak >= 3) tryUnlock("streak_3");
         if (newStreak >= 7) tryUnlock("streak_7");
@@ -658,6 +665,11 @@ export default function PlayGame() {
             {isWeak && (
               <Badge className="text-xs bg-orange-500/10 text-orange-500 border-orange-500/30">
                 Weak Spots
+              </Badge>
+            )}
+            {isTraining && (
+              <Badge className="text-xs bg-purple-500/10 text-purple-500 border-purple-500/30">
+                🧠 Personal Training
               </Badge>
             )}
           </div>
