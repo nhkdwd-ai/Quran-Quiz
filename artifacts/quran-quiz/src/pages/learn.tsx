@@ -118,6 +118,7 @@ export default function Learn() {
   // Refs read directly inside event handlers to avoid stale-closure issues
   const wordsRef = useRef<string[]>([]);
   const wordThresholdsRef = useRef<number[]>([]);
+  const audioDurationRef = useRef<number>(0); // cached when loadedmetadata fires
 
   // Step completion
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
@@ -203,19 +204,45 @@ export default function Learn() {
     if (todaySurah) loadArabicText(todaySurah.number, currentAyah);
   }, [todaySurah, currentAyah, loadArabicText]);
 
-  // Track current word using refs — avoids any stale-closure issue with state
-  const handleAudioTimeUpdate = useCallback(() => {
+  // Attach timeupdate + loadedmetadata directly as DOM listeners so we bypass
+  // React's synthetic event system and any stale-closure / batching issues.
+  useEffect(() => {
     const audio = audioRef.current;
-    if (!audio?.duration || isNaN(audio.duration)) return;
-    const ws = wordsRef.current;
-    const thresholds = wordThresholdsRef.current;
-    if (ws.length === 0 || thresholds.length === 0) return;
-    const progress = audio.currentTime / audio.duration;
-    setAudioProgress(progress * 100);
-    // Find the first threshold the progress hasn't yet crossed → that's the active word
-    const idx = thresholds.findIndex(t => progress < t);
-    setCurrentWordIdx(idx === -1 ? ws.length - 1 : idx);
-  }, []); // stable — reads only from refs, no closure dependencies
+    if (!audio) return;
+
+    const onMetadata = () => {
+      // Cache duration when it becomes available (may be Infinity for streaming)
+      if (isFinite(audio.duration) && audio.duration > 0) {
+        audioDurationRef.current = audio.duration;
+      }
+    };
+
+    const onTimeUpdate = () => {
+      const ws = wordsRef.current;
+      const thresholds = wordThresholdsRef.current;
+      if (ws.length === 0 || thresholds.length === 0) return;
+
+      // Try every possible source for duration; last resort: estimate from word count
+      const dur =
+        audioDurationRef.current > 0
+          ? audioDurationRef.current
+          : isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : ws.length * 1.5; // ~1.5 s/word estimate — keeps highlighting alive even for streamed audio
+
+      const progress = Math.min(audio.currentTime / dur, 1);
+      setAudioProgress(progress * 100);
+      const idx = thresholds.findIndex(t => progress < t);
+      setCurrentWordIdx(idx === -1 ? ws.length - 1 : idx);
+    };
+
+    audio.addEventListener("loadedmetadata", onMetadata);
+    audio.addEventListener("timeupdate", onTimeUpdate);
+    return () => {
+      audio.removeEventListener("loadedmetadata", onMetadata);
+      audio.removeEventListener("timeupdate", onTimeUpdate);
+    };
+  }, []); // runs once after mount — reads only refs, no deps needed
 
   // Load and play main ayah audio
   const loadAudio = useCallback(async (surahNum: number, ayahNum: number, reciterId: string) => {
@@ -223,6 +250,7 @@ export default function Learn() {
     setAudioLoading(true);
     setIsPlaying(false);
     setCurrentWordIdx(-1);
+    audioDurationRef.current = 0; // reset so the new file's metadata is fresh
     try {
       const data = await getRandomAyahAudio(surahNum, ayahNum, reciterId);
       if (data?.audio && audioRef.current) {
@@ -403,7 +431,6 @@ export default function Learn() {
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
         onEnded={() => { setIsPlaying(false); markStepDone(1); setAudioProgress(0); setCurrentWordIdx(-1); }}
-        onTimeUpdate={handleAudioTimeUpdate}
       />
 
       {/* Header */}
