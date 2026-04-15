@@ -10,6 +10,7 @@ import Play from "@/pages/play";
 import Learn from "@/pages/learn";
 import Leaderboard from "@/pages/leaderboard";
 import Stats from "@/pages/stats";
+import Trivia from "@/pages/trivia";
 
 const queryClient = new QueryClient();
 
@@ -21,6 +22,7 @@ function Router() {
       <Route path="/learn" component={Learn} />
       <Route path="/leaderboard" component={Leaderboard} />
       <Route path="/stats" component={Stats} />
+      <Route path="/trivia" component={Trivia} />
       <Route component={NotFound} />
     </Switch>
   );

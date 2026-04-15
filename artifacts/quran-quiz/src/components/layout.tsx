@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { Moon, Sun, BookOpen, Trophy, BarChart2, GraduationCap } from "lucide-react";
+import { Moon, Sun, BookOpen, Trophy, BarChart2, GraduationCap, Brain } from "lucide-react";
 import { useTheme } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
 import UserBadge from "@/components/UserBadge";
@@ -31,6 +31,12 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               <Button variant={location === "/learn" ? "secondary" : "ghost"} size="sm" className="gap-2">
                 <GraduationCap className="h-4 w-4" />
                 <span className="hidden sm:inline-block">Learn</span>
+              </Button>
+            </Link>
+            <Link href="/trivia">
+              <Button variant={location === "/trivia" ? "secondary" : "ghost"} size="sm" className="gap-2">
+                <Brain className="h-4 w-4" />
+                <span className="hidden sm:inline-block">Trivia</span>
               </Button>
             </Link>
             <Link href="/leaderboard">
