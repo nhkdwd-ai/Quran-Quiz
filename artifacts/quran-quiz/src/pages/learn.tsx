@@ -121,6 +121,14 @@ export default function Learn() {
   const wordThresholdsRef = useRef<number[]>([]);
   const audioDurationRef = useRef<number>(0); // cached when loadedmetadata fires
 
+  // Recitation checking
+  type RecitationWord = { word: string; correct: boolean };
+  const [isRecording, setIsRecording] = useState(false);
+  const [recitationResult, setRecitationResult] = useState<RecitationWord[] | null>(null);
+  const [recitationScore, setRecitationScore] = useState<number | null>(null);
+  const [recitationError, setRecitationError] = useState<string | null>(null);
+  const recognitionRef = useRef<any>(null);
+
   // Step completion
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
 
@@ -365,6 +373,101 @@ export default function Learn() {
       void loadAudio(todaySurah.number, currentAyahRef.current, id);
     }
   };
+
+  // Reset recitation state whenever we move to a different ayah
+  useEffect(() => {
+    setRecitationResult(null);
+    setRecitationScore(null);
+    setRecitationError(null);
+    recognitionRef.current?.abort();
+    setIsRecording(false);
+  }, [currentAyah, todaySurah]);
+
+  // ─── Recitation helpers ────────────────────────────────────────────────────
+
+  /** Strip diacritics and normalise Arabic letter variants for fuzzy comparison */
+  const normaliseAr = (t: string) =>
+    t.replace(/[\u064B-\u065F\u0670\u0671\u06D6-\u06ED]/g, "")
+     .replace(/[أإآٱ]/g, "ا")
+     .replace(/ة/g, "ت")
+     .replace(/ى/g, "ي")
+     .trim();
+
+  /** Simple Levenshtein distance — allows ±1 char tolerance ("close" match) */
+  const lev = (a: string, b: string): number => {
+    const m = a.length, n = b.length;
+    const dp: number[][] = Array.from({ length: m + 1 }, (_, i) =>
+      Array.from({ length: n + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0))
+    );
+    for (let i = 1; i <= m; i++)
+      for (let j = 1; j <= n; j++)
+        dp[i][j] = a[i-1] === b[j-1]
+          ? dp[i-1][j-1]
+          : 1 + Math.min(dp[i-1][j-1], dp[i-1][j], dp[i][j-1]);
+    return dp[m][n];
+  };
+
+  const startRecitation = () => {
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) {
+      setRecitationError("Voice recognition isn't available in this browser. Please use Chrome or Edge.");
+      return;
+    }
+    setRecitationResult(null);
+    setRecitationScore(null);
+    setRecitationError(null);
+
+    const rec = new SR();
+    recognitionRef.current = rec;
+    rec.lang = "ar-SA";
+    rec.continuous = false;
+    rec.interimResults = false;
+    rec.maxAlternatives = 5;
+
+    rec.onstart = () => setIsRecording(true);
+    rec.onend   = () => setIsRecording(false);
+
+    rec.onresult = (e: any) => {
+      const expectedWords = wordsRef.current;
+      if (expectedWords.length === 0) return;
+      const normExpected = expectedWords.map(normaliseAr);
+
+      // Try every recognition alternative — pick the one with the highest score
+      const alternatives: string[] = [];
+      for (let i = 0; i < e.results[0].length; i++)
+        alternatives.push(e.results[0][i].transcript);
+
+      let bestResult: { word: string; correct: boolean }[] = [];
+      let bestScore = -1;
+
+      for (const alt of alternatives) {
+        const spokenNorm = normaliseAr(alt).split(/\s+/).filter(Boolean);
+        const result = normExpected.map((exp, idx) => ({
+          word: expectedWords[idx],
+          correct: spokenNorm.some(s => s === exp || lev(s, exp) <= 1),
+        }));
+        const score = result.filter(r => r.correct).length / result.length;
+        if (score > bestScore) { bestScore = score; bestResult = result; }
+      }
+
+      setRecitationResult(bestResult);
+      setRecitationScore(Math.round(bestScore * 100));
+      if (bestScore === 1) markStepDone(2);
+    };
+
+    rec.onerror = (e: any) => {
+      setIsRecording(false);
+      if (e.error === "no-speech")      setRecitationError("No speech detected — please try again.");
+      else if (e.error === "not-allowed") setRecitationError("Microphone access was denied. Please allow mic access and try again.");
+      else                               setRecitationError(`Recognition error: ${e.error}`);
+    };
+
+    rec.start();
+  };
+
+  const stopRecitation = () => { recognitionRef.current?.stop(); };
+
+  // ──────────────────────────────────────────────────────────────────────────
 
   const markStepDone = (step: number) => {
     setCompletedSteps(prev => {
@@ -688,10 +791,124 @@ export default function Learn() {
         </div>
       </StepCard>
 
-      {/* Step 2 — Read & Reflect */}
+      {/* Step 2 — Recite & Check */}
       <StepCard
-        num={2} emoji="📖" title="Step 2 — Read & Reflect" done={completedSteps.has(2)}
+        num={2} emoji="🎤" title="Step 2 — Recite & Check" done={completedSteps.has(2)}
         onDone={() => markStepDone(2)}
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Listen to the ayah above, then press the mic and try to say it yourself. The app will check each word and tell you what you got right.
+          </p>
+
+          {/* Mic button */}
+          <div className="flex items-center gap-3">
+            <button
+              onClick={isRecording ? stopRecitation : startRecitation}
+              disabled={words.length === 0}
+              className={`relative flex items-center gap-2 px-5 py-2.5 rounded-full font-semibold text-sm transition-all shadow-lg disabled:opacity-50
+                ${isRecording
+                  ? "bg-red-500 text-white shadow-red-500/30 hover:bg-red-600"
+                  : "bg-primary text-primary-foreground shadow-primary/20 hover:bg-primary/90"}`}
+            >
+              {isRecording && (
+                <span className="absolute inset-0 rounded-full animate-ping bg-red-400/40" />
+              )}
+              <Mic2 className="w-4 h-4 relative z-10" />
+              <span className="relative z-10">{isRecording ? "Stop" : "Start Reciting"}</span>
+            </button>
+            {isRecording && (
+              <p className="text-sm text-red-500 font-medium animate-pulse">🎙 Listening…</p>
+            )}
+          </div>
+
+          {/* Error */}
+          {recitationError && (
+            <p className="text-sm text-red-500 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800/30 rounded-xl px-4 py-3">
+              {recitationError}
+            </p>
+          )}
+
+          {/* Results */}
+          {recitationResult && recitationScore !== null && (
+            <motion.div
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="space-y-3"
+            >
+              {/* Score badge */}
+              <div className={`flex items-center gap-2 text-sm font-semibold px-4 py-2 rounded-full w-fit
+                ${recitationScore >= 80
+                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                  : recitationScore >= 50
+                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                  : "bg-red-500/10 text-red-500"}`}
+              >
+                {recitationScore >= 80 ? "🌟" : recitationScore >= 50 ? "💪" : "🔄"}
+                {recitationScore === 100
+                  ? "Perfect recitation! Well done!"
+                  : recitationScore >= 80
+                  ? `${recitationResult.filter(w => w.correct).length}/${recitationResult.length} words correct — great!`
+                  : recitationScore >= 50
+                  ? `${recitationResult.filter(w => w.correct).length}/${recitationResult.length} words correct — keep practising`
+                  : `${recitationResult.filter(w => w.correct).length}/${recitationResult.length} words correct — listen again and retry`}
+              </div>
+
+              {/* Word-by-word breakdown */}
+              <div dir="rtl" lang="ar" className="flex flex-wrap gap-2 py-1">
+                {recitationResult.map((w, i) => (
+                  <span
+                    key={i}
+                    className={`px-2 py-1 rounded-lg text-lg font-arabic border transition-all
+                      ${w.correct
+                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                        : "bg-red-500/10 border-red-400/30 text-red-600 dark:text-red-400"}`}
+                    style={{ fontFamily: "'Amiri', 'Scheherazade New', serif" }}
+                    title={w.correct ? "Correct ✓" : "Needs more practice"}
+                  >
+                    {w.word}
+                    <span className="text-[10px] ml-1 align-super">{w.correct ? "✓" : "✗"}</span>
+                  </span>
+                ))}
+              </div>
+
+              {recitationScore < 100 && (
+                <p className="text-xs text-muted-foreground">
+                  Red words need more practice. Listen to the ayah again, focus on those words, then try reciting once more.
+                </p>
+              )}
+
+              <div className="flex gap-2">
+                <button
+                  onClick={startRecitation}
+                  className="text-xs px-3 py-1.5 rounded-lg border border-border hover:border-primary/40 text-muted-foreground transition-all"
+                >
+                  Try again
+                </button>
+                {recitationScore >= 80 && (
+                  <button
+                    onClick={() => markStepDone(2)}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-semibold hover:bg-emerald-500/20 transition-all"
+                  >
+                    ✓ Mark as done
+                  </button>
+                )}
+              </div>
+            </motion.div>
+          )}
+
+          {!recitationResult && !recitationError && !isRecording && (
+            <p className="text-xs text-muted-foreground">
+              💡 Tip: Listen to the ayah 2–3 times first, then try reciting from memory.
+            </p>
+          )}
+        </div>
+      </StepCard>
+
+      {/* Step 3 — Read & Reflect */}
+      <StepCard
+        num={3} emoji="📖" title="Step 3 — Read & Reflect" done={completedSteps.has(3)}
+        onDone={() => markStepDone(3)}
       >
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
