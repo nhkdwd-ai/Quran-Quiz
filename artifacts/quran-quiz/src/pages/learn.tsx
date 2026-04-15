@@ -356,6 +356,14 @@ export default function Learn() {
   const handleReciterChange = (id: string) => {
     setSelectedReciter(id);
     resetAudio();
+    audioDurationRef.current = 0;
+    if (!todaySurah) return;
+    const needsBismillah = currentAyahRef.current === 1 && todaySurah.number !== 1 && todaySurah.number !== 9;
+    if (needsBismillah) {
+      void loadBismillahAndPlay();
+    } else {
+      void loadAudio(todaySurah.number, currentAyahRef.current, id);
+    }
   };
 
   const markStepDone = (step: number) => {
