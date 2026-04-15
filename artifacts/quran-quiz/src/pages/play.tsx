@@ -88,6 +88,10 @@ export default function PlayGame() {
   const [moreVerseLoading, setMoreVerseLoading] = useState(false);
   const [nextAyahNum, setNextAyahNum] = useState<number | null>(null);
 
+  // Post-answer: continue listening to next verse(s)
+  const [postAnswerVerseNum, setPostAnswerVerseNum] = useState<number | null>(null);
+  const [postAnswerLoading, setPostAnswerLoading] = useState(false);
+
   // Post-answer coaching insights
   const [confusionInsight, setConfusionInsight] = useState<string | null>(null);
 
@@ -246,6 +250,8 @@ export default function PlayGame() {
     setHintMakkiValue(null);
     setMoreVerseCount(0);
     setNextAyahNum(null);
+    setPostAnswerVerseNum(null);
+    setPostAnswerLoading(false);
     setRevealedSeconds(CLIP_SECONDS[difficulty] || 12);
     setHearMoreCount(0);
     setAyahTranslation(null);
@@ -456,6 +462,11 @@ export default function PlayGame() {
     vibrateDevice(correct);
     setQuestionResults(prev => [...prev, correct]);
 
+    // After a short pause (sound + feedback settle), auto-play the next verse
+    if (mode !== "continue") {
+      setTimeout(() => { void playNextVerse(); }, 900);
+    }
+
     if (correct) {
       const basePoints = mode === "both" ? 20 : 10;
       const earned = Math.max(0, basePoints);
@@ -612,6 +623,42 @@ export default function PlayGame() {
       setMoreVerseCount(prev => prev + 1);
     } catch { /* silent */ } finally {
       setMoreVerseLoading(false);
+    }
+  };
+
+  // Load and play the verse right after the current one — free, no points cost
+  const playNextVerse = async (fromAyahNum?: number) => {
+    if (!currentQuestion) return;
+    const surahNum = currentQuestion.surahNumber;
+    const surah = surahsRef.current.find(s => s.number === surahNum);
+    if (!surah) return;
+
+    const currentInSurah = currentQuestion.ayah.numberInSurah || currentQuestion.ayah.number;
+    const base = fromAyahNum ?? postAnswerVerseNum ?? (nextAyahNum ?? currentInSurah);
+    const targetNum = base + 1;
+
+    if (targetNum > surah.numberOfAyahs) return; // already at last ayah
+
+    setPostAnswerLoading(true);
+    try {
+      const [audioData, arabicData] = await Promise.all([
+        getRandomAyahAudio(surahNum, targetNum, currentQuestion.reciterId),
+        getAyahText(surahNum, targetNum),
+      ]);
+      if (audioData?.audio && audioRef.current) {
+        audioRef.current.src = proxiedAudioUrl(audioData.audio);
+        audioRef.current.load();
+        await audioRef.current.play().catch(() => {});
+        setIsPlaying(true);
+      }
+      if (arabicData?.text) {
+        setCurrentAyahArabic(arabicData.text);
+        setCurrentAyahQuranComUrl(`https://quran.com/${surahNum}/${targetNum}`);
+      }
+      setPostAnswerVerseNum(targetNum);
+      setNextAyahNum(targetNum);
+    } catch { /* silent */ } finally {
+      setPostAnswerLoading(false);
     }
   };
 
@@ -1086,6 +1133,25 @@ export default function PlayGame() {
                 ) : null}
               </motion.div>
             )}
+
+            {/* Next verse / continue listening */}
+            {mode !== "continue" && currentQuestion && (() => {
+              const surah = surahsRef.current.find(s => s.number === currentQuestion.surahNumber);
+              const currentInSurah = currentQuestion.ayah.numberInSurah || currentQuestion.ayah.number;
+              const latestVerseNum = postAnswerVerseNum ?? (nextAyahNum ?? currentInSurah);
+              const hasMoreVerses = surah && latestVerseNum < surah.numberOfAyahs;
+              return hasMoreVerses ? (
+                <button
+                  onClick={() => void playNextVerse()}
+                  disabled={postAnswerLoading}
+                  className="flex items-center gap-2 px-4 py-2 rounded-full border border-primary/30 bg-primary/5 hover:bg-primary/10 text-sm font-medium text-primary transition-all disabled:opacity-50"
+                >
+                  {postAnswerLoading
+                    ? <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading verse…</>
+                    : <><Volume2 className="w-3.5 h-3.5" /> Next Verse</>}
+                </button>
+              ) : null;
+            })()}
 
             <Button
               size="lg"
