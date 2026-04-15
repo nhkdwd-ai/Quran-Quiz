@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useLocation } from "wouter";
 import {
   Play, Pause, SkipForward, SkipBack, ChevronRight,
-  BookOpen, Mic2, CheckCircle2, Circle, Loader2, Volume2, GraduationCap,
+  BookOpen, Mic2, CheckCircle2, Circle, Loader2, Volume2, Square, GraduationCap,
 } from "lucide-react";
 import {
   getSurahs, getAyahText, getAyahTranslation, getRandomAyahAudio, proxiedAudioUrl,
@@ -96,6 +96,7 @@ export default function Learn() {
   // Surah data
   const [surahs, setSurahs] = useState<Surah[]>([]);
   const [todaySurah, setTodaySurah] = useState<Surah | null>(null);
+  const todaySurahRef = useRef<Surah | null>(null); // stable ref for async callbacks
   const [currentAyah, setCurrentAyah] = useState(1);
   const currentAyahRef = useRef(1); // kept in sync so bismillah onEnded always has the correct ayah
   const [arabicText, setArabicText] = useState<string | null>(null);
@@ -105,6 +106,7 @@ export default function Learn() {
 
   // Audio
   const [selectedReciter, setSelectedReciter] = useState("ar.husary");
+  const selectedReciterRef = useRef("ar.husary"); // stable ref for async callbacks
   const [audioLoading, setAudioLoading] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioProgress, setAudioProgress] = useState(0);
@@ -128,6 +130,14 @@ export default function Learn() {
   const [recitationScore, setRecitationScore] = useState<number | null>(null);
   const [recitationError, setRecitationError] = useState<string | null>(null);
   const recognitionRef = useRef<any>(null);
+
+  // Full-surah player (Step 4)
+  const [isSurahPlaying, setIsSurahPlaying] = useState(false);
+  const [surahPlayIdx, setSurahPlayIdx] = useState(0);
+  const [surahPlayDone, setSurahPlayDone] = useState(false);
+  const surahAudioRef = useRef<HTMLAudioElement | null>(null);
+  const surahPlayIdxRef = useRef(0);
+  const isSurahPlayingRef = useRef(false);
 
   // Step completion
   const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
@@ -153,8 +163,12 @@ export default function Learn() {
     const num = getTodaySurahNum(level);
     const surah = surahs.find(s => s.number === num) ?? null;
     setTodaySurah(surah);
+    todaySurahRef.current = surah;
     setCurrentAyah(1);
   }, [level, surahs]);
+
+  // Keep selectedReciterRef in sync
+  useEffect(() => { selectedReciterRef.current = selectedReciter; }, [selectedReciter]);
 
   // Split Arabic text into individual words, stripping Bismillah prefix that the
   // alquran.cloud API prepends to the first ayah of every surah (except Al-Fatiha
@@ -466,6 +480,68 @@ export default function Learn() {
   };
 
   const stopRecitation = () => { recognitionRef.current?.stop(); };
+
+  // ──────────────────────────────────────────────────────────────────────────
+
+  // ─── Full-surah sequential player (Step 4) ────────────────────────────────
+
+  const playNextSurahAyah = useCallback(async (ayahNum: number) => {
+    if (!todaySurahRef.current || !isSurahPlayingRef.current) return;
+    const surah = todaySurahRef.current;
+    setSurahPlayIdx(ayahNum);
+    surahPlayIdxRef.current = ayahNum;
+    try {
+      const data = await getRandomAyahAudio(surah.number, ayahNum, selectedReciterRef.current);
+      if (!data?.audio || !isSurahPlayingRef.current) return;
+      if (!surahAudioRef.current) surahAudioRef.current = new Audio();
+      const audio = surahAudioRef.current;
+      audio.src = proxiedAudioUrl(data.audio);
+      audio.onended = () => {
+        const next = surahPlayIdxRef.current + 1;
+        if (next <= surah.numberOfAyahs && isSurahPlayingRef.current) {
+          void playNextSurahAyah(next);
+        } else {
+          setIsSurahPlaying(false);
+          isSurahPlayingRef.current = false;
+          setSurahPlayDone(true);
+          markStepDone(4);
+        }
+      };
+      audio.onerror = () => {
+        const next = surahPlayIdxRef.current + 1;
+        if (next <= surah.numberOfAyahs && isSurahPlayingRef.current) {
+          void playNextSurahAyah(next);
+        } else {
+          setIsSurahPlaying(false);
+          isSurahPlayingRef.current = false;
+        }
+      };
+      await audio.play();
+    } catch {
+      setIsSurahPlaying(false);
+      isSurahPlayingRef.current = false;
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const playFullSurah = () => {
+    if (!todaySurah) return;
+    audioRef.current?.pause();
+    setIsPlaying(false);
+    bismillahRef.current?.pause();
+    setPlayingBismillah(false);
+    setSurahPlayDone(false);
+    setSurahPlayIdx(0);
+    setIsSurahPlaying(true);
+    isSurahPlayingRef.current = true;
+    void playNextSurahAyah(1);
+  };
+
+  const stopFullSurah = () => {
+    isSurahPlayingRef.current = false;
+    setIsSurahPlaying(false);
+    if (surahAudioRef.current) { surahAudioRef.current.pause(); surahAudioRef.current.src = ""; }
+  };
 
   // ──────────────────────────────────────────────────────────────────────────
 
@@ -950,19 +1026,83 @@ export default function Learn() {
         </div>
       </StepCard>
 
-      {/* Step 3 — Quiz */}
+      {/* Step 4 — Listen to Full Surah */}
       <StepCard
-        num={4} emoji="✅" title="Step 4 — Test Yourself" done={completedSteps.has(4)}
+        num={4} emoji="🎧" title="Step 4 — Listen to Full Surah" done={completedSteps.has(4)}
         onDone={() => markStepDone(4)}
       >
-        <div className="space-y-3">
+        <div className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            Ready to test what you've just learned? Take a short quiz focused on today's surah. This reinforces your memory.
+            Now listen to the entire surah from beginning to end without interruption. Let the words wash over you — this is the final step to cement what you've learned today.
           </p>
-          <Button onClick={handleGoToQuiz} className="gap-2">
-            Start Quiz — {todaySurah?.englishName ?? "Today's Surah"}
-            <ChevronRight className="w-4 h-4" />
-          </Button>
+
+          {/* Play / Stop button */}
+          <div className="flex items-center gap-3">
+            {!isSurahPlaying ? (
+              <button
+                onClick={surahPlayDone ? playFullSurah : playFullSurah}
+                disabled={!todaySurah}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-full font-semibold text-sm bg-primary text-primary-foreground shadow-lg shadow-primary/20 hover:bg-primary/90 transition-all disabled:opacity-50"
+              >
+                <Volume2 className="w-4 h-4" />
+                {surahPlayDone ? "Listen Again" : surahPlayIdx > 0 ? "Resume" : `Play Full Surah · ${todaySurah?.englishName ?? ""}`}
+              </button>
+            ) : (
+              <button
+                onClick={stopFullSurah}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-full font-semibold text-sm bg-red-500 text-white shadow-lg shadow-red-500/30 hover:bg-red-600 transition-all"
+              >
+                <Square className="w-4 h-4 fill-white" />
+                Stop
+              </button>
+            )}
+          </div>
+
+          {/* Progress while playing */}
+          {(isSurahPlaying || (surahPlayIdx > 0 && !surahPlayDone)) && todaySurah && (
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-2">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span className="flex items-center gap-1.5">
+                  {isSurahPlaying && <span className="w-2 h-2 bg-primary rounded-full animate-pulse inline-block" />}
+                  {isSurahPlaying ? `Playing Ayah ${surahPlayIdx} of ${todaySurah.numberOfAyahs}` : `Paused at Ayah ${surahPlayIdx}`}
+                </span>
+                <span>{Math.round((surahPlayIdx / todaySurah.numberOfAyahs) * 100)}%</span>
+              </div>
+              <div className="w-full bg-muted rounded-full h-2">
+                <motion.div
+                  className="bg-primary rounded-full h-2"
+                  initial={{ width: 0 }}
+                  animate={{ width: `${(surahPlayIdx / todaySurah.numberOfAyahs) * 100}%` }}
+                  transition={{ duration: 0.4 }}
+                />
+              </div>
+            </motion.div>
+          )}
+
+          {/* Completion */}
+          {surahPlayDone && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="flex items-center gap-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-4 py-3"
+            >
+              <span className="text-2xl">🎉</span>
+              <div>
+                <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                  Surah complete! MashAllah!
+                </p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  You've completed all {todaySurah?.numberOfAyahs} ayahs of {todaySurah?.englishName}. Today's plan is done!
+                </p>
+              </div>
+            </motion.div>
+          )}
+
+          {!isSurahPlaying && !surahPlayDone && surahPlayIdx === 0 && (
+            <p className="text-xs text-muted-foreground">
+              💡 Tip: Try to follow along in your mind as the recitation plays. No looking at the text — just listen.
+            </p>
+          )}
         </div>
       </StepCard>
 
