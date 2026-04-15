@@ -124,7 +124,8 @@ export default function Learn() {
   const audioDurationRef = useRef<number>(0); // cached when loadedmetadata fires
 
   // Recitation checking
-  type RecitationWord = { word: string; correct: boolean };
+  // grade 0 = correct, 1 = close (small mistake), 2 = wrong/missing
+  type RecitationWord = { word: string; grade: 0 | 1 | 2 };
   const [isRecording, setIsRecording] = useState(false);
   const [recitationResult, setRecitationResult] = useState<RecitationWord[] | null>(null);
   const [recitationScore, setRecitationScore] = useState<number | null>(null);
@@ -399,15 +400,16 @@ export default function Learn() {
 
   // ─── Recitation helpers ────────────────────────────────────────────────────
 
-  /** Strip diacritics and normalise Arabic letter variants for fuzzy comparison */
+  /** Strip diacritics and normalise Arabic letter variants for comparison */
   const normaliseAr = (t: string) =>
     t.replace(/[\u064B-\u065F\u0670\u0671\u06D6-\u06ED]/g, "")
      .replace(/[أإآٱ]/g, "ا")
+     .replace(/[ؤئ]/g, "ء")
      .replace(/ة/g, "ت")
      .replace(/ى/g, "ي")
      .trim();
 
-  /** Simple Levenshtein distance — allows ±1 char tolerance ("close" match) */
+  /** Levenshtein distance between two strings */
   const lev = (a: string, b: string): number => {
     const m = a.length, n = b.length;
     const dp: number[][] = Array.from({ length: m + 1 }, (_, i) =>
@@ -419,6 +421,63 @@ export default function Learn() {
           ? dp[i-1][j-1]
           : 1 + Math.min(dp[i-1][j-1], dp[i-1][j], dp[i][j-1]);
     return dp[m][n];
+  };
+
+  /**
+   * Sequence-alignment grading.
+   * Maps each expected word to the best matching spoken word (respecting order),
+   * handling skipped words and extra words correctly.
+   * Returns grade per expected word: 0=correct, 1=close, 2=wrong/missing.
+   */
+  const alignAndGrade = (
+    expected: string[],   // normalised
+    spoken: string[],     // normalised
+  ): (0 | 1 | 2)[] => {
+    const m = expected.length, n = spoken.length;
+    if (n === 0) return expected.map(() => 2);
+
+    const wordGrade = (e: string, s: string): 0 | 1 | 2 => {
+      const d = lev(e, s);
+      // Scale threshold by word length — short words need exact/near-exact match
+      const closeThresh = Math.max(1, Math.floor(e.length * 0.3));
+      if (d === 0) return 0;
+      if (d <= closeThresh) return 1;
+      return 2;
+    };
+    const gradeScore = (g: 0 | 1 | 2) => g === 0 ? 2 : g === 1 ? 1 : 0;
+
+    // dp[i][j] = best score matching expected[0..i-1] against a subsequence of spoken[0..j-1]
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++) {
+        const g = wordGrade(expected[i - 1], spoken[j - 1]);
+        // Skip spoken[j-1] (extra word the user added)
+        const skipS = dp[i][j - 1];
+        // Skip expected[i-1] (user missed this word entirely — grade 2, score 0)
+        const skipE = dp[i - 1][j];
+        // Match expected[i-1] to spoken[j-1] (only if grade < 2, else prefer skipping)
+        const matchVal = g < 2 ? dp[i - 1][j - 1] + gradeScore(g) : -Infinity;
+        dp[i][j] = Math.max(skipS, skipE, matchVal);
+      }
+    }
+
+    // Back-track to reconstruct alignment
+    const grades: (0 | 1 | 2)[] = new Array(m).fill(2); // default: missed
+    let i = m, j = n;
+    while (i > 0 && j > 0) {
+      const g = wordGrade(expected[i - 1], spoken[j - 1]);
+      const matchVal = g < 2 ? dp[i - 1][j - 1] + gradeScore(g) : -Infinity;
+      if (dp[i][j] === matchVal) {
+        grades[i - 1] = g;
+        i--; j--;
+      } else if (dp[i][j] === dp[i][j - 1]) {
+        j--; // extra spoken word — skip
+      } else {
+        i--; // missed expected word — grade 2 (already set)
+      }
+    }
+    return grades;
   };
 
   const startRecitation = () => {
@@ -446,34 +505,35 @@ export default function Learn() {
       if (expectedWords.length === 0) return;
       const normExpected = expectedWords.map(normaliseAr);
 
-      // Try every recognition alternative — pick the one with the highest score
+      // Collect all recognition alternatives
       const alternatives: string[] = [];
       for (let i = 0; i < e.results[0].length; i++)
         alternatives.push(e.results[0][i].transcript);
 
-      let bestResult: { word: string; correct: boolean }[] = [];
+      // Score each alternative using sequence alignment — pick the best
+      let bestResult: { word: string; grade: 0 | 1 | 2 }[] = [];
       let bestScore = -1;
 
       for (const alt of alternatives) {
         const spokenNorm = normaliseAr(alt).split(/\s+/).filter(Boolean);
-        const result = normExpected.map((exp, idx) => ({
-          word: expectedWords[idx],
-          correct: spokenNorm.some(s => s === exp || lev(s, exp) <= 1),
-        }));
-        const score = result.filter(r => r.correct).length / result.length;
-        if (score > bestScore) { bestScore = score; bestResult = result; }
+        const grades = alignAndGrade(normExpected, spokenNorm);
+        const score = grades.reduce((acc, g) => acc + (g === 0 ? 1 : g === 1 ? 0.5 : 0), 0) / grades.length;
+        if (score > bestScore) {
+          bestScore = score;
+          bestResult = expectedWords.map((word, idx) => ({ word, grade: grades[idx] }));
+        }
       }
 
       setRecitationResult(bestResult);
       setRecitationScore(Math.round(bestScore * 100));
-      if (bestScore === 1) markStepDone(2);
+      if (bestScore >= 0.99) markStepDone(2);
     };
 
     rec.onerror = (e: any) => {
       setIsRecording(false);
-      if (e.error === "no-speech")      setRecitationError("No speech detected — please try again.");
+      if (e.error === "no-speech")        setRecitationError("No speech detected — please try again.");
       else if (e.error === "not-allowed") setRecitationError("Microphone access was denied. Please allow mic access and try again.");
-      else                               setRecitationError(`Recognition error: ${e.error}`);
+      else                                setRecitationError(`Recognition error: ${e.error}`);
     };
 
     rec.start();
@@ -910,7 +970,7 @@ export default function Learn() {
             <motion.div
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              className="space-y-3"
+              className="space-y-4"
             >
               {/* Score badge */}
               <div className={`flex items-center gap-2 text-sm font-semibold px-4 py-2 rounded-full w-fit
@@ -921,47 +981,71 @@ export default function Learn() {
                   : "bg-red-500/10 text-red-500"}`}
               >
                 {recitationScore >= 80 ? "🌟" : recitationScore >= 50 ? "💪" : "🔄"}
-                {recitationScore === 100
+                {recitationScore >= 99
                   ? "Perfect recitation! Well done!"
-                  : recitationScore >= 80
-                  ? `${recitationResult.filter(w => w.correct).length}/${recitationResult.length} words correct — great!`
-                  : recitationScore >= 50
-                  ? `${recitationResult.filter(w => w.correct).length}/${recitationResult.length} words correct — keep practising`
-                  : `${recitationResult.filter(w => w.correct).length}/${recitationResult.length} words correct — listen again and retry`}
+                  : `${recitationResult.filter(w => w.grade === 0).length} correct · ${recitationResult.filter(w => w.grade === 1).length} close · ${recitationResult.filter(w => w.grade === 2).length} missed`}
               </div>
 
               {/* Word-by-word breakdown */}
-              <div dir="rtl" lang="ar" className="flex flex-wrap gap-2 py-1">
+              <div dir="rtl" lang="ar" className="flex flex-wrap gap-x-3 gap-y-4 py-1">
                 {recitationResult.map((w, i) => (
-                  <span
-                    key={i}
-                    className={`px-2 py-1 rounded-lg text-lg font-arabic border transition-all
-                      ${w.correct
-                        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
-                        : "bg-red-500/10 border-red-400/30 text-red-600 dark:text-red-400"}`}
-                    style={{ fontFamily: "'Amiri', 'Scheherazade New', serif" }}
-                    title={w.correct ? "Correct ✓" : "Needs more practice"}
-                  >
-                    {w.word}
-                    <span className="text-[10px] ml-1 align-super">{w.correct ? "✓" : "✗"}</span>
-                  </span>
+                  <div key={i} className="flex flex-col items-center gap-1">
+                    <span
+                      className={`px-2 py-1 rounded-lg text-lg border transition-all leading-loose
+                        ${w.grade === 0
+                          ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                          : w.grade === 1
+                          ? "bg-amber-400/10 border-amber-400/40 text-amber-700 dark:text-amber-300"
+                          : "bg-red-500/10 border-red-400/30 text-red-600 dark:text-red-400"}`}
+                      style={{ fontFamily: "'Amiri', 'Scheherazade New', serif" }}
+                    >
+                      {w.word}
+                    </span>
+                    {/* Status label under each word */}
+                    <span className={`text-[10px] font-semibold tracking-wide
+                      ${w.grade === 0
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : w.grade === 1
+                        ? "text-amber-600 dark:text-amber-400"
+                        : "text-red-500"}`}
+                    >
+                      {w.grade === 0 ? "✓" : w.grade === 1 ? "~ close" : "✗ missed"}
+                    </span>
+                  </div>
                 ))}
               </div>
 
-              {recitationScore < 100 && (
+              {/* Legend */}
+              <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                <span className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />Correct
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />Small mistake
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-red-500 inline-block" />Missed / wrong
+                </span>
+              </div>
+
+              {/* Contextual advice */}
+              {recitationScore < 99 && (
                 <p className="text-xs text-muted-foreground">
-                  Red words need more practice. Listen to the ayah again, focus on those words, then try reciting once more.
+                  {recitationResult.some(w => w.grade === 1)
+                    ? "Yellow words were close — a small pronunciation difference was detected. Focus on the vowel marks (diacritics) and try again."
+                    : "Red words were missed or sounded very different. Listen to the ayah once more, then recite."
+                  }
                 </p>
               )}
 
-              <div className="flex gap-2">
+              <div className="flex gap-2 flex-wrap">
                 <button
                   onClick={startRecitation}
                   className="text-xs px-3 py-1.5 rounded-lg border border-border hover:border-primary/40 text-muted-foreground transition-all"
                 >
                   Try again
                 </button>
-                {recitationScore >= 80 && (
+                {recitationScore >= 75 && (
                   <button
                     onClick={() => markStepDone(2)}
                     className="text-xs px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-semibold hover:bg-emerald-500/20 transition-all"
