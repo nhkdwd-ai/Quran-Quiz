@@ -115,7 +115,8 @@ export default function Learn() {
   const [currentWordIdx, setCurrentWordIdx] = useState(-1);
   const [playingBismillah, setPlayingBismillah] = useState(false);
   const [bismillahLoading, setBismillahLoading] = useState(false);
-  // Precomputed cumulative timing thresholds (character-length weighted) — avoids recomputing on every timeupdate
+  // Refs read directly inside event handlers to avoid stale-closure issues
+  const wordsRef = useRef<string[]>([]);
   const wordThresholdsRef = useRef<number[]>([]);
 
   // Step completion
@@ -163,6 +164,7 @@ export default function Learn() {
       }
       const ws = raw.split(/\s+/).filter(Boolean);
       setWords(ws);
+      wordsRef.current = ws;          // ← ref copy so event handlers never see stale state
       setCurrentWordIdx(-1);
 
       // Precompute cumulative timing thresholds weighted by visible character length
@@ -173,6 +175,7 @@ export default function Learn() {
       wordThresholdsRef.current = lengths.map(l => { running += l / total; return running; });
     } else {
       setWords([]);
+      wordsRef.current = [];
       wordThresholdsRef.current = [];
     }
   }, [arabicText, todaySurah]);
@@ -200,18 +203,19 @@ export default function Learn() {
     if (todaySurah) loadArabicText(todaySurah.number, currentAyah);
   }, [todaySurah, currentAyah, loadArabicText]);
 
-  // Track current word based on audio playback position using precomputed weighted thresholds
-  const handleAudioTimeUpdate = () => {
+  // Track current word using refs — avoids any stale-closure issue with state
+  const handleAudioTimeUpdate = useCallback(() => {
     const audio = audioRef.current;
-    if (!audio?.duration || isNaN(audio.duration) || words.length === 0) return;
+    if (!audio?.duration || isNaN(audio.duration)) return;
+    const ws = wordsRef.current;
+    const thresholds = wordThresholdsRef.current;
+    if (ws.length === 0 || thresholds.length === 0) return;
     const progress = audio.currentTime / audio.duration;
     setAudioProgress(progress * 100);
-    const thresholds = wordThresholdsRef.current;
-    if (thresholds.length === 0) return;
-    // Find the first threshold the progress hasn't yet crossed → that's the current word
+    // Find the first threshold the progress hasn't yet crossed → that's the active word
     const idx = thresholds.findIndex(t => progress < t);
-    setCurrentWordIdx(idx === -1 ? words.length - 1 : idx);
-  };
+    setCurrentWordIdx(idx === -1 ? ws.length - 1 : idx);
+  }, []); // stable — reads only from refs, no closure dependencies
 
   // Load and play main ayah audio
   const loadAudio = useCallback(async (surahNum: number, ayahNum: number, reciterId: string) => {
