@@ -13,7 +13,7 @@ import {
   RECITERS, getRandomInt, getRandomItems, filterSurahsByJuz,
   getRandomSurahWeighted, getSimilarReciters, SURAH_TO_JUZ, CLIP_SECONDS,
   createSeededRandom, generateChallengeSeed, seededInt, seededItems, seededSurahWeighted,
-  getMistakeWeightedPool,
+  getMistakeWeightedPool, getConfusionTwins,
   type Surah, type AyahResponse, type Difficulty, type JuzFilter,
 } from "@/lib/quran-api";
 import { toPng } from "html-to-image";
@@ -87,6 +87,9 @@ export default function PlayGame() {
   const [moreVerseCount, setMoreVerseCount] = useState(0);
   const [moreVerseLoading, setMoreVerseLoading] = useState(false);
   const [nextAyahNum, setNextAyahNum] = useState<number | null>(null);
+
+  // Post-answer coaching insights
+  const [confusionInsight, setConfusionInsight] = useState<string | null>(null);
 
   // Arabic text shown live while the clip plays (read-along)
   const [currentAyahArabic, setCurrentAyahArabic] = useState<string | null>(null);
@@ -205,6 +208,7 @@ export default function PlayGame() {
     setHearMoreCount(0);
     setAyahTranslation(null);
     setTranslationLoading(false);
+    setConfusionInsight(null);
 
     if (audioRef.current) {
       audioRef.current.pause();
@@ -249,10 +253,31 @@ export default function PlayGame() {
 
         if (mode === "surah") {
           correctOptionId = targetSurah.number;
-          const others = seededItems(pool.filter(s => s.number !== targetSurah.number), 3, rng);
+
+          // Build wrong-option pool — always include confusion twins when they exist
+          const twinNums = getConfusionTwins(targetSurah.number);
+          const twinSurahs = twinNums
+            .map(n => surahsList.find(s => s.number === n))
+            .filter((s): s is Surah => !!s);
+          const nonTwins = pool.filter(s => s.number !== targetSurah.number && !twinNums.includes(s.number));
+
+          // Fill: up to 1 twin + remaining randoms (or all randoms if no twins)
+          const twinSlot = twinSurahs.length > 0
+            ? [twinSurahs[seededInt(0, twinSurahs.length - 1, rng)]]
+            : [];
+          const fillCount = 3 - twinSlot.length;
+          const fillers = seededItems(nonTwins, fillCount, rng);
+          const others = [...twinSlot, ...fillers];
+
           options = seededItems([targetSurah, ...others].map(s => ({
             id: s.number, label: s.englishName, arabicLabel: s.name,
           })), 4, rng);
+
+          // Compute the confusion insight to show after answering
+          if (twinSurahs.length > 0) {
+            const twinNames = twinSurahs.map(s => s.englishName).join(" & ");
+            setConfusionInsight(`⚠️ Similar wording to ${twinNames} — a common mix-up`);
+          }
 
         } else if (mode === "reciter") {
           correctOptionId = targetReciter.id;
@@ -923,6 +948,34 @@ export default function PlayGame() {
               <p className="text-xs text-muted-foreground/70 text-center">
                 {currentQuestion.surahName} ({currentQuestion.surahArabicName}) · Juz {currentQuestion.juzNumber} · {currentQuestion.revelationType === "Meccan" ? "Makki" : "Madani"} · {currentQuestion.reciterName}
               </p>
+            )}
+
+            {/* Confusion-twin insight */}
+            {confusionInsight && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.97 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ delay: 0.1 }}
+                className="w-full bg-amber-500/10 border border-amber-500/25 rounded-xl px-4 py-3"
+              >
+                <p className="text-xs font-semibold text-amber-700 dark:text-amber-400 mb-0.5">Watch Out</p>
+                <p className="text-sm text-amber-800 dark:text-amber-300">{confusionInsight}</p>
+              </motion.div>
+            )}
+
+            {/* Miss-endings coaching tip (Continue mode wrong answer) */}
+            {mode === "continue" && selectedOption !== currentQuestion?.correctOptionId && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.97 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ delay: 0.1 }}
+                className="w-full bg-blue-500/10 border border-blue-500/25 rounded-xl px-4 py-3"
+              >
+                <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 mb-0.5">💡 Tip — Ayah Endings</p>
+                <p className="text-sm text-blue-800 dark:text-blue-300">
+                  The last word(s) of an ayah connect directly to what follows. Try reciting the full ayah out loud — the ending will guide you to the next one.
+                </p>
+              </motion.div>
             )}
 
             {/* Ayah translation reveal */}

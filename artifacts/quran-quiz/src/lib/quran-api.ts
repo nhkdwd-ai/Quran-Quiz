@@ -498,3 +498,44 @@ export function getTotalMistakeCount(): number {
   const m = getMistakes();
   return Object.values(m).reduce((a, b) => a + b, 0);
 }
+
+// ─── Confusion-twin pairs ─────────────────────────────────────────────────────
+// Surahs that share identical or near-identical ayah text / recitation patterns
+// and are therefore commonly mixed up by players.
+export const CONFUSION_PAIRS: Record<number, number[]> = {
+  // Al-Mu'awwidhatain — both open with "قُلْ أَعُوذُ بِرَبِّ"
+  113: [114], 114: [113],
+  // Ad-Duha / Al-Inshirah — revealed as a pair, same comforting tone
+  93: [94],  94: [93],
+  // Al-Fil / Quraysh — thematically one message, often recited together
+  105: [106], 106: [105],
+  // Al-Muzzammil / Al-Muddaththir — same revelation period, same prophetic call
+  73: [74],  74: [73],
+  // Al-Ikhlas / Al-Kafirun — both are declarations of tawhid / rejection
+  112: [109], 109: [112],
+  // Ar-Rahman / Al-Waqi'a — both have repeated structural refrains
+  55: [56],  56: [55],
+  // Al-Qamar / Adh-Dhariyat / Al-Haaqqa — share "فَكَيْفَ كَانَ عَذَابِي وَنُذُرِ"
+  54: [51, 69], 51: [54], 69: [54],
+  // Al-Mursalat / Al-Mutaffifin — share "وَيْلٌ يَوْمَئِذٍ لِّلْمُكَذِّبِينَ" / "وَيْلٌ لِّلْمُطَفِّفِينَ"
+  77: [83],  83: [77],
+  // Al-Baqara / Al-Imran — extensive shared phrases and themes
+  2: [3],    3: [2],
+  // An-Nisa / Al-Ma'ida — consecutive legislative surahs, many overlapping rulings
+  4: [5],    5: [4],
+  // Al-Isra / Al-Kahf — thematically paired, similar narrative voices
+  17: [18],  18: [17],
+  // Maryam / Ta-Ha — consecutive Meccan surahs with Prophet stories
+  19: [20],  20: [19],
+  // Ya-Sin / As-Saffat — similar opening oaths and themes
+  36: [37],  37: [36],
+  // Al-Anbiya / Al-Mu'minun — extensive Prophet narratives, shared phrases
+  21: [23],  23: [21],
+  // As-Sajdah / Al-Insan — paired in Fajr sunnah, similar themes of creation/reward
+  32: [76],  76: [32],
+};
+
+/** Returns surah numbers that are commonly confused with the given surah */
+export function getConfusionTwins(surahNum: number): number[] {
+  return CONFUSION_PAIRS[surahNum] ?? [];
+}
