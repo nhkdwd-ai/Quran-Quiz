@@ -1,0 +1,66 @@
+I want to redesign the entire project so that this becomes the main idea of the app, not just an extra feature.
+
+The app should NOT just be a quiz app anymore — instead, it should be a Personal Quran Learning & Memorization Trainer, where the quiz is only a small part of a bigger learning system.
+
+Can you help me design and structure this?
+
+🏆 MAIN IDEA (IMPORTANT)
+
+The main purpose of the app should be:
+
+👉 A structured daily Quran learning system that helps users:
+
+build a daily habit
+improve memorization
+revise what they struggle with
+learn step by step over time
+📅 1. Daily Learning Path (CORE FEATURE)
+
+Create a simple daily routine that users follow every day, such as:
+
+🎧 Listening to Quran recitation
+🧠 Memorization practice (ayah/surah focus)
+🔁 Revision of past mistakes
+
+This should feel like a guided “daily plan” instead of random quizzes.
+
+📈 2. Progression System
+
+The app should gradually increase difficulty over time:
+
+start with short surahs
+repeat weak areas more often
+slowly increase memorization difficulty
+🎮 3. Quiz Mode (SUPPORTING FEATURE ONLY)
+
+The quiz system should NOT be the main focus anymore — it should only be used to:
+
+test what the user learned
+reinforce memorization
+🎧 4. Recitation Recommendations
+
+Suggest well-known Qur’an reciters for learning, especially:
+
+slow recitation
+clear pronunciation
+commonly used for memorization
+🧑‍🎓 5. Beginner Support (VERY IMPORTANT)
+
+If a user is a beginner and cannot read Arabic or Quran yet:
+
+emphasize that the BEST method is learning with a qualified teacher (ustadh)
+encourage always having a teacher if possible
+if no teacher is available:
+start with Arabic alphabet basics
+listen and repeat slowly
+use short surahs for practice
+📱 6. Guided Learning Experience
+
+The app should feel like a guided system (similar to Duolingo), where:
+
+users return daily
+follow a structured path
+see progress over time
+🎯 GOAL
+
+The goal is to turn this from a simple quiz app into a complete Quran learning journey platform that helps users build consistency, memorization, and understanding over time.

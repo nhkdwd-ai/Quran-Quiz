@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { useLocation } from "wouter";
-import { BookOpen, Mic2, Layers, BookMarked, ChevronRight, CalendarDays, CheckCircle2, Flame, Zap, Target, Play, Pause, Loader2 } from "lucide-react";
+import { BookOpen, Mic2, Layers, BookMarked, ChevronRight, CalendarDays, CheckCircle2, Flame, Zap, Target, Play, Pause, Loader2, GraduationCap } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -163,14 +163,48 @@ export default function Home() {
         className="text-center max-w-2xl mx-auto mb-10"
       >
         <div className="inline-flex items-center justify-center p-3 bg-primary/10 rounded-2xl mb-5">
-          <BookOpen className="w-8 h-8 text-primary" />
+          <GraduationCap className="w-8 h-8 text-primary" />
         </div>
         <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-4">
-          Test Your <span className="text-primary">Quranic</span> Knowledge
+          Your Quran <span className="text-primary">Learning Hub</span>
         </h1>
         <p className="text-base md:text-lg text-muted-foreground leading-relaxed">
-          Listen to Quranic recitations and identify the Surah, the reciter, or what comes next.
+          A daily structured system to help you build a Quran habit, improve memorization, and track your progress over time.
         </p>
+      </motion.div>
+
+      {/* Daily Learning Plan CTA */}
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.06, type: "spring", stiffness: 260, damping: 24 }}
+        className="w-full max-w-4xl mb-5"
+      >
+        <div
+          onClick={() => setLocation("/learn")}
+          className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-primary/20 via-primary/10 to-primary/5 border-2 border-primary/30 hover:border-primary/50 px-6 py-5 cursor-pointer transition-all group"
+        >
+          <div className="absolute inset-0 pointer-events-none" style={{ backgroundImage: "radial-gradient(ellipse at 5% 50%, rgba(var(--primary-rgb, 34,197,94),0.12) 0%, transparent 60%)" }} />
+          <div className="flex items-center gap-5 relative z-10">
+            <div className="w-14 h-14 rounded-2xl bg-primary/15 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
+              <span className="text-3xl">📚</span>
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 mb-1">
+                <p className="font-bold text-base text-primary">Daily Learning Plan</p>
+                <Badge className="text-[10px] bg-primary/10 text-primary border-primary/20">New</Badge>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                Listen → Read → Quiz. A structured 3-step plan focused on today's surah. With reciter recommendations and beginner guidance.
+              </p>
+            </div>
+            <div className="flex-shrink-0">
+              <Button size="sm" className="gap-1.5">
+                Start Learning <ChevronRight className="w-4 h-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
       </motion.div>
 
       {/* ── Streak hero banner ── */}
@@ -562,6 +596,25 @@ export default function Home() {
             ))}
           </div>
         </div>
+      </motion.div>
+
+      {/* Practice Mode section header */}
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.3 }}
+        className="w-full max-w-4xl mb-1"
+      >
+        <div className="flex items-center gap-3">
+          <div className="flex-1 h-px bg-border/50" />
+          <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground px-2">
+            🎮 Practice & Test Mode
+          </p>
+          <div className="flex-1 h-px bg-border/50" />
+        </div>
+        <p className="text-xs text-muted-foreground text-center mt-2 mb-5">
+          Use these modes to reinforce what you've learned — test your knowledge, track weak spots, and build confidence.
+        </p>
       </motion.div>
 
       {/* Mode cards */}

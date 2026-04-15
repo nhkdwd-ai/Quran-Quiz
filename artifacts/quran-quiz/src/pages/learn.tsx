@@ -1,0 +1,605 @@
+import { useState, useEffect, useRef, useCallback } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { useLocation } from "wouter";
+import {
+  Play, Pause, SkipForward, SkipBack, ChevronRight,
+  BookOpen, Mic2, CheckCircle2, Circle, Loader2, Volume2, GraduationCap,
+} from "lucide-react";
+import {
+  getSurahs, getAyahText, getRandomAyahAudio, proxiedAudioUrl,
+  type Surah,
+} from "@/lib/quran-api";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+
+type Level = "beginner" | "intermediate" | "advanced";
+
+const LEVEL_KEY = "quranquiz_level";
+const LEARN_DONE_KEY = "quranquiz_learn_done_";
+
+// Ordered learning path: shortest/simplest surahs first
+const BEGINNER_SURAHS    = [108, 110, 103, 112, 106, 97, 113, 105, 111, 114, 109, 107, 102, 99, 95, 94, 98];
+const INTERMEDIATE_SURAHS = [96, 93, 92, 91, 90, 88, 87, 86, 85, 84, 83, 82, 81, 80, 79, 78, 89];
+const ALL_SHORT_SURAHS    = [...BEGINNER_SURAHS, ...INTERMEDIATE_SURAHS];
+
+// Recommended reciters for learning/memorization
+const LEARNING_RECITERS = [
+  {
+    id: "ar.husary",
+    name: "Mahmoud Khalil Al-Husary",
+    style: "Muallim — Teaching Edition",
+    emoji: "🎓",
+    note: "Slow, clear, with pauses. The #1 choice for memorization and learning tajweed.",
+    badge: "Best for Beginners",
+    badgeColor: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+  },
+  {
+    id: "ar.minshawi",
+    name: "Mohamed Siddiq Al-Minshawi",
+    style: "Murattal",
+    emoji: "📿",
+    note: "Measured, warm pace. Beautiful pronunciation — perfect for revision and listening.",
+    badge: "Great for Revision",
+    badgeColor: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
+  },
+  {
+    id: "ar.abdulbasitmurattal",
+    name: "Abdul Basit Abd us-Samad",
+    style: "Murattal",
+    emoji: "✨",
+    note: "Classic, soul-touching recitation. Widely used for deep listening and understanding.",
+    badge: "Classic Choice",
+    badgeColor: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20",
+  },
+  {
+    id: "ar.abdurrahmaansudais",
+    name: "Abdur-Rahman As-Sudais",
+    style: "Murattal",
+    emoji: "🕌",
+    note: "Imam of Masjid Al-Haram. Clear, motivating, widely recognized worldwide.",
+    badge: "Most Recognized",
+    badgeColor: "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20",
+  },
+];
+
+const BEGINNER_TIPS = [
+  { emoji: "👨‍🏫", title: "Learn with a Teacher (Ustadh)", text: "The best way to learn the Quran is always with a qualified teacher (ustadh). A teacher will correct your pronunciation in ways an app cannot. Look for a local masjid or an online Quran teacher." },
+  { emoji: "🔤", title: "Start with the Arabic Alphabet", text: "If you cannot read Arabic yet, begin by learning the Arabic letters (Alif, Ba, Ta…). This foundation is essential. Many mosques offer free Qaida/Noorani Qaida classes." },
+  { emoji: "🎧", title: "Listen Before You Memorize", text: "Listen to a surah many times before trying to memorize it. Your ears need to hear the correct sounds first. Use the slow teaching recitation of Husary." },
+  { emoji: "🔁", title: "Repeat Out Loud", text: "Repeat each ayah out loud after the reciter — don't just listen passively. Repetition builds muscle memory. Aim for 5–10 repetitions per ayah." },
+  { emoji: "📖", title: "Start with Short Surahs", text: "Begin with the shortest surahs of Juz 30: Al-Ikhlas, Al-Kauthar, An-Nasr. Master these before moving to longer ones." },
+  { emoji: "🌙", title: "Consistency Over Intensity", text: "15 minutes every day beats 2 hours once a week. Set a daily time — after Fajr is traditionally the best time for memorization." },
+];
+
+function getTodaySurahNum(level: Level): number {
+  const today = new Date();
+  const dayOfYear = Math.floor(
+    (today.getTime() - new Date(today.getFullYear(), 0, 0).getTime()) / 86400000
+  );
+  if (level === "beginner") return BEGINNER_SURAHS[dayOfYear % BEGINNER_SURAHS.length];
+  if (level === "intermediate") return ALL_SHORT_SURAHS[dayOfYear % ALL_SHORT_SURAHS.length];
+  return ALL_SHORT_SURAHS[dayOfYear % ALL_SHORT_SURAHS.length];
+}
+
+function getDailyKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export default function Learn() {
+  const [, setLocation] = useLocation();
+
+  // Level
+  const [level, setLevel] = useState<Level | null>(null);
+  const [showLevelPicker, setShowLevelPicker] = useState(false);
+
+  // Surah data
+  const [surahs, setSurahs] = useState<Surah[]>([]);
+  const [todaySurah, setTodaySurah] = useState<Surah | null>(null);
+  const [currentAyah, setCurrentAyah] = useState(1);
+  const [arabicText, setArabicText] = useState<string | null>(null);
+  const [arabicLoading, setArabicLoading] = useState(false);
+
+  // Audio
+  const [selectedReciter, setSelectedReciter] = useState("ar.husary");
+  const [audioLoading, setAudioLoading] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [audioProgress, setAudioProgress] = useState(0);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  // Step completion
+  const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
+
+  // Load level from localStorage
+  useEffect(() => {
+    const saved = localStorage.getItem(LEVEL_KEY) as Level | null;
+    if (saved) {
+      setLevel(saved);
+    } else {
+      setShowLevelPicker(true);
+    }
+  }, []);
+
+  // Load surahs
+  useEffect(() => {
+    getSurahs().then(setSurahs).catch(() => {});
+  }, []);
+
+  // Set today's surah when level + surahs ready
+  useEffect(() => {
+    if (!level || surahs.length === 0) return;
+    const num = getTodaySurahNum(level);
+    const surah = surahs.find(s => s.number === num) ?? null;
+    setTodaySurah(surah);
+    setCurrentAyah(1);
+  }, [level, surahs]);
+
+  // Load Arabic text when ayah changes
+  const loadArabicText = useCallback(async (surahNum: number, ayahNum: number) => {
+    setArabicLoading(true);
+    setArabicText(null);
+    try {
+      const data = await getAyahText(surahNum, ayahNum);
+      setArabicText(data?.text ?? null);
+    } catch { /* silent */ } finally {
+      setArabicLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (todaySurah) loadArabicText(todaySurah.number, currentAyah);
+  }, [todaySurah, currentAyah, loadArabicText]);
+
+  // Load audio
+  const loadAudio = useCallback(async (surahNum: number, ayahNum: number, reciterId: string) => {
+    if (!audioRef.current) return;
+    setAudioLoading(true);
+    setIsPlaying(false);
+    try {
+      const data = await getRandomAyahAudio(surahNum, ayahNum, reciterId);
+      if (data?.audio && audioRef.current) {
+        audioRef.current.src = proxiedAudioUrl(data.audio);
+        audioRef.current.load();
+        await audioRef.current.play();
+        setIsPlaying(true);
+        markStepDone(1);
+      }
+    } catch { /* silent */ } finally {
+      setAudioLoading(false);
+    }
+  }, []);
+
+  const handlePlay = () => {
+    if (!todaySurah) return;
+    if (isPlaying) {
+      audioRef.current?.pause();
+      setIsPlaying(false);
+    } else if (audioRef.current?.src) {
+      audioRef.current.play().catch(() => {});
+      setIsPlaying(true);
+    } else {
+      loadAudio(todaySurah.number, currentAyah, selectedReciter);
+    }
+  };
+
+  const handlePrevAyah = () => {
+    if (!todaySurah || currentAyah <= 1) return;
+    setCurrentAyah(a => a - 1);
+    setIsPlaying(false);
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current.src = ""; }
+    setAudioProgress(0);
+  };
+
+  const handleNextAyah = () => {
+    if (!todaySurah || currentAyah >= todaySurah.numberOfAyahs) return;
+    setCurrentAyah(a => a + 1);
+    setIsPlaying(false);
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current.src = ""; }
+    setAudioProgress(0);
+  };
+
+  const handleReciterChange = (id: string) => {
+    setSelectedReciter(id);
+    if (isPlaying && audioRef.current) {
+      audioRef.current.pause();
+      setIsPlaying(false);
+      audioRef.current.src = "";
+      setAudioProgress(0);
+    }
+  };
+
+  const markStepDone = (step: number) => {
+    setCompletedSteps(prev => {
+      const next = new Set(prev);
+      next.add(step);
+      return next;
+    });
+  };
+
+  const selectLevel = (l: Level) => {
+    setLevel(l);
+    localStorage.setItem(LEVEL_KEY, l);
+    setShowLevelPicker(false);
+  };
+
+  const handleGoToQuiz = () => {
+    markStepDone(3);
+    if (!todaySurah) return;
+    const juzMap: Record<number, string> = { 30: "juz30", 29: "last5", 28: "last10" };
+    setLocation(`/play?mode=surah&difficulty=${level === "beginner" ? "easy" : level === "advanced" ? "hard" : "normal"}&juz=juz30`);
+  };
+
+  const STEPS = [
+    { num: 1, emoji: "🎧", label: "Listen", desc: "Play the recitation and follow along" },
+    { num: 2, emoji: "📖", label: "Read & Reflect", desc: "Read the Arabic text and understand its meaning" },
+    { num: 3, emoji: "✅", label: "Test Yourself", desc: "Take a short quiz on what you've heard" },
+  ];
+
+  if (showLevelPicker) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center p-6">
+        <motion.div
+          initial={{ opacity: 0, y: 30 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="w-full max-w-lg space-y-6 text-center"
+        >
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-primary/10 mx-auto">
+            <GraduationCap className="w-8 h-8 text-primary" />
+          </div>
+          <div>
+            <h1 className="text-3xl font-bold mb-2">What's your level?</h1>
+            <p className="text-muted-foreground">This helps us tailor your daily learning plan to where you are now. You can change this at any time.</p>
+          </div>
+          <div className="space-y-3">
+            {([
+              { id: "beginner", label: "Beginner", desc: "I'm new to Quran / can't read Arabic yet", emoji: "🌱", color: "border-emerald-500/50 hover:bg-emerald-500/5" },
+              { id: "intermediate", label: "Intermediate", desc: "I can read Arabic and know some short surahs", emoji: "📈", color: "border-blue-500/50 hover:bg-blue-500/5" },
+              { id: "advanced", label: "Advanced", desc: "I've memorized Juz 30+ and practice regularly", emoji: "🏆", color: "border-amber-500/50 hover:bg-amber-500/5" },
+            ] as const).map(opt => (
+              <motion.button
+                key={opt.id}
+                whileHover={{ scale: 1.01 }}
+                whileTap={{ scale: 0.99 }}
+                onClick={() => selectLevel(opt.id)}
+                className={`w-full flex items-center gap-4 p-4 rounded-2xl border-2 text-left transition-all ${opt.color} border-border`}
+              >
+                <span className="text-3xl">{opt.emoji}</span>
+                <div>
+                  <p className="font-bold">{opt.label}</p>
+                  <p className="text-sm text-muted-foreground">{opt.desc}</p>
+                </div>
+                <ChevronRight className="w-5 h-5 text-muted-foreground ml-auto" />
+              </motion.button>
+            ))}
+          </div>
+        </motion.div>
+      </div>
+    );
+  }
+
+  const levelLabel = level === "beginner" ? "Beginner" : level === "intermediate" ? "Intermediate" : "Advanced";
+  const levelColor = level === "beginner" ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
+    : level === "intermediate" ? "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20"
+    : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20";
+
+  return (
+    <div className="flex-1 container mx-auto max-w-3xl px-4 py-8 flex flex-col gap-6">
+      <audio
+        ref={audioRef}
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
+        onEnded={() => { setIsPlaying(false); markStepDone(1); setAudioProgress(0); }}
+        onTimeUpdate={() => {
+          if (audioRef.current?.duration) {
+            const p = (audioRef.current.currentTime / audioRef.current.duration) * 100;
+            setAudioProgress(isNaN(p) ? 0 : p);
+          }
+        }}
+      />
+
+      {/* Header */}
+      <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-1">
+            {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
+          </p>
+          <h1 className="text-2xl font-bold">Today's Learning Plan</h1>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge className={`text-xs ${levelColor}`}>{levelLabel}</Badge>
+          <button
+            onClick={() => setShowLevelPicker(true)}
+            className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2 transition-colors"
+          >
+            Change
+          </button>
+        </div>
+      </motion.div>
+
+      {/* 3-step progress bar */}
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.05 }}
+        className="bg-card/50 border border-border/50 rounded-2xl p-4"
+      >
+        <div className="flex items-center gap-3">
+          {STEPS.map((step, i) => (
+            <div key={step.num} className="flex items-center gap-3 flex-1 min-w-0">
+              <div className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center transition-all ${
+                completedSteps.has(step.num)
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted/50 border-2 border-border text-muted-foreground"
+              }`}>
+                {completedSteps.has(step.num)
+                  ? <CheckCircle2 className="w-4 h-4" />
+                  : <span className="text-sm font-bold">{step.num}</span>}
+              </div>
+              <div className="min-w-0 hidden sm:block">
+                <p className="text-xs font-semibold">{step.emoji} {step.label}</p>
+              </div>
+              {i < STEPS.length - 1 && (
+                <div className={`h-0.5 flex-1 rounded-full transition-all ${completedSteps.has(step.num) ? "bg-primary/40" : "bg-border"}`} />
+              )}
+            </div>
+          ))}
+        </div>
+      </motion.div>
+
+      {/* Today's surah */}
+      {todaySurah && (
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}
+          className="relative overflow-hidden rounded-2xl border border-primary/20 bg-gradient-to-br from-primary/10 via-card/80 to-card/60 p-5"
+        >
+          <div className="absolute inset-0 pointer-events-none opacity-5" style={{ backgroundImage: "radial-gradient(circle at 80% 20%, var(--primary) 0%, transparent 60%)" }} />
+          <div className="flex items-start justify-between mb-4 gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-primary mb-1">Today's Focus Surah</p>
+              <h2 className="text-xl font-bold">{todaySurah.englishName}</h2>
+              <p className="text-sm text-muted-foreground">{todaySurah.englishNameTranslation} · {todaySurah.numberOfAyahs} ayahs · {todaySurah.revelationType}</p>
+            </div>
+            <p className="font-arabic text-3xl text-primary font-medium leading-loose">{todaySurah.name}</p>
+          </div>
+
+          {/* Ayah navigation */}
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs text-muted-foreground font-semibold">Ayah {currentAyah} of {todaySurah.numberOfAyahs}</p>
+            <div className="flex items-center gap-1">
+              <button onClick={handlePrevAyah} disabled={currentAyah <= 1}
+                className="p-1.5 rounded-lg hover:bg-muted/60 disabled:opacity-30 transition-all">
+                <SkipBack className="w-4 h-4" />
+              </button>
+              <button onClick={handleNextAyah} disabled={currentAyah >= todaySurah.numberOfAyahs}
+                className="p-1.5 rounded-lg hover:bg-muted/60 disabled:opacity-30 transition-all">
+                <SkipForward className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Arabic text */}
+          <div className="mb-4 min-h-[3rem]">
+            {arabicLoading ? (
+              <div className="h-8 bg-muted/40 rounded-full animate-pulse w-4/5 ml-auto" />
+            ) : arabicText ? (
+              <p dir="rtl" lang="ar" className="text-2xl leading-loose text-foreground font-medium text-right"
+                style={{ fontFamily: "'Amiri', 'Noto Naskh Arabic', serif" }}>
+                {arabicText}
+              </p>
+            ) : null}
+          </div>
+
+          {/* Audio player */}
+          <div className="space-y-2">
+            <div className="h-1.5 bg-muted/40 rounded-full overflow-hidden">
+              <motion.div
+                style={{ width: `${audioProgress}%` }}
+                className="h-full bg-primary rounded-full transition-all duration-300"
+              />
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={handlePlay}
+                disabled={audioLoading}
+                className="flex items-center gap-2 px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-all shadow-lg shadow-primary/20 disabled:opacity-60"
+              >
+                {audioLoading
+                  ? <Loader2 className="w-4 h-4 animate-spin" />
+                  : isPlaying
+                  ? <Pause className="w-4 h-4" />
+                  : <Play className="w-4 h-4" />}
+                {audioLoading ? "Loading…" : isPlaying ? "Pause" : "▶ Play Ayah"}
+              </button>
+              <p className="text-xs text-muted-foreground">
+                {isPlaying ? "🎧 Listen and follow along with the Arabic" : "Press play to start"}
+              </p>
+            </div>
+          </div>
+        </motion.div>
+      )}
+
+      {/* Step 1 — Listen */}
+      <StepCard
+        num={1} emoji="🎧" title="Step 1 — Listen" done={completedSteps.has(1)}
+        onDone={() => markStepDone(1)}
+      >
+        <p className="text-sm text-muted-foreground">
+          Press play above to listen to the recitation. Try to repeat each ayah out loud after the reciter. Listen at least 3 times before moving on.
+        </p>
+        {/* Reciter selector */}
+        <div className="mt-3">
+          <p className="text-xs font-semibold text-muted-foreground mb-2">Choose a reciter for learning:</p>
+          <div className="flex flex-wrap gap-2">
+            {LEARNING_RECITERS.map(r => (
+              <button
+                key={r.id}
+                onClick={() => handleReciterChange(r.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-all ${
+                  selectedReciter === r.id
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border hover:border-primary/40 text-muted-foreground"
+                }`}
+              >
+                {r.emoji} {r.name.split(" ").slice(-1)[0]}
+              </button>
+            ))}
+          </div>
+        </div>
+      </StepCard>
+
+      {/* Step 2 — Read & Reflect */}
+      <StepCard
+        num={2} emoji="📖" title="Step 2 — Read & Reflect" done={completedSteps.has(2)}
+        onDone={() => markStepDone(2)}
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Read the Arabic text above carefully. Look up the meaning in a translation if you have one. Try to understand what the ayah is saying.
+          </p>
+          <div className="bg-muted/30 rounded-xl p-3 space-y-2">
+            <p className="text-xs font-semibold text-muted-foreground">💡 Learning tips for this ayah:</p>
+            <ul className="text-xs text-muted-foreground space-y-1">
+              <li>• Read the ayah number by number in the audio — don't rush</li>
+              <li>• Look at the Arabic text while listening to connect sounds with letters</li>
+              <li>• If a word is unclear, look it up in a Quran vocabulary app</li>
+            </ul>
+          </div>
+          {todaySurah && (
+            <a
+              href={`https://quran.com/${todaySurah.number}/${currentAyah}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline"
+            >
+              <BookOpen className="w-3 h-3" />
+              View on Quran.com with full translation →
+            </a>
+          )}
+        </div>
+      </StepCard>
+
+      {/* Step 3 — Quiz */}
+      <StepCard
+        num={3} emoji="✅" title="Step 3 — Test Yourself" done={completedSteps.has(3)}
+        onDone={() => markStepDone(3)}
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Ready to test what you've just learned? Take a short quiz focused on today's surah. This reinforces your memory.
+          </p>
+          <Button onClick={handleGoToQuiz} className="gap-2">
+            Start Quiz — {todaySurah?.englishName ?? "Today's Surah"}
+            <ChevronRight className="w-4 h-4" />
+          </Button>
+        </div>
+      </StepCard>
+
+      {/* Reciter Recommendations */}
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
+        <div className="bg-card/50 border border-border/50 rounded-2xl p-5">
+          <div className="flex items-center gap-2 mb-4">
+            <Mic2 className="w-4 h-4 text-primary" />
+            <p className="text-sm font-bold">Best Reciters for Learning & Memorization</p>
+          </div>
+          <div className="space-y-3">
+            {LEARNING_RECITERS.map(r => (
+              <div key={r.id} className="flex items-start gap-3 p-3 rounded-xl bg-muted/20 border border-border/30">
+                <span className="text-2xl flex-shrink-0">{r.emoji}</span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap mb-0.5">
+                    <p className="text-sm font-semibold">{r.name}</p>
+                    <Badge className={`text-[10px] ${r.badgeColor}`}>{r.badge}</Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground/70 mb-1">{r.style}</p>
+                  <p className="text-xs text-muted-foreground">{r.note}</p>
+                </div>
+                <button
+                  onClick={() => handleReciterChange(r.id)}
+                  className={`flex-shrink-0 text-xs px-3 py-1.5 rounded-lg border font-medium transition-all ${
+                    selectedReciter === r.id
+                      ? "bg-primary/10 border-primary/40 text-primary"
+                      : "border-border hover:border-primary/40 text-muted-foreground"
+                  }`}
+                >
+                  {selectedReciter === r.id ? "Selected" : "Use"}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </motion.div>
+
+      {/* Beginner Guidance */}
+      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35 }}>
+        <div className="bg-gradient-to-br from-emerald-500/5 via-card/80 to-card/60 border border-emerald-500/20 rounded-2xl p-5">
+          <div className="flex items-center gap-2 mb-4">
+            <GraduationCap className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <p className="text-sm font-bold text-emerald-700 dark:text-emerald-300">Guidance for Learners</p>
+          </div>
+
+          {/* Teacher emphasis */}
+          <div className="mb-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-4">
+            <p className="text-sm font-bold text-emerald-800 dark:text-emerald-200 mb-1">👨‍🏫 Always Seek a Teacher First</p>
+            <p className="text-sm text-emerald-800/80 dark:text-emerald-200/80">
+              The Quran was transmitted from teacher to student for 1400+ years. A qualified teacher (ustadh) is the best way to learn correct pronunciation and tajweed. If possible, join your local masjid's Quran classes or find an online Quran teacher.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {BEGINNER_TIPS.slice(1).map(tip => (
+              <div key={tip.title} className="bg-background/50 border border-border/30 rounded-xl p-3">
+                <p className="text-sm font-semibold mb-1">{tip.emoji} {tip.title}</p>
+                <p className="text-xs text-muted-foreground leading-relaxed">{tip.text}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </motion.div>
+
+      {/* Back to home */}
+      <div className="flex justify-center pb-4">
+        <button
+          onClick={() => setLocation("/")}
+          className="text-sm text-muted-foreground hover:text-foreground transition-colors underline underline-offset-2"
+        >
+          ← Back to home
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function StepCard({
+  num, emoji, title, done, onDone, children,
+}: {
+  num: number; emoji: string; title: string; done: boolean;
+  onDone: () => void; children: React.ReactNode;
+}) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: 0.1 + num * 0.06 }}
+      className={`rounded-2xl border-2 p-5 transition-all ${done ? "border-primary/30 bg-primary/5" : "border-border/50 bg-card/50"}`}
+    >
+      <div className="flex items-start justify-between gap-4 mb-3">
+        <div className="flex items-center gap-3">
+          <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-lg flex-shrink-0 ${done ? "bg-primary/10" : "bg-muted/40"}`}>
+            {emoji}
+          </div>
+          <div>
+            <p className="font-bold text-sm">{title}</p>
+          </div>
+        </div>
+        <button
+          onClick={onDone}
+          className={`flex-shrink-0 flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border transition-all ${
+            done
+              ? "border-primary/30 bg-primary/10 text-primary"
+              : "border-border hover:border-primary/40 text-muted-foreground"
+          }`}
+        >
+          {done ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
+          {done ? "Done" : "Mark done"}
+        </button>
+      </div>
+      {children}
+    </motion.div>
+  );
+}
