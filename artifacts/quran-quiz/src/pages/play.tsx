@@ -111,8 +111,10 @@ function buildChoices(correct: Choice, distractorPool: Choice[]): Choice[] {
 async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]> {
   const surahs = await getSurahs();
   const pool = poolForDifficulty(surahs, difficulty);
-  // Distractors always come from the full surah list so choices aren't obviously biased.
-  const allChoices: Choice[] = surahs.map(s => ({ englishName: s.englishName, surahNumber: s.number }));
+  // Distractors come from the SAME difficulty pool — otherwise Hard mode
+  // (Juz 1–10) would show Juz 30 surah names as decoys, making the answer
+  // obvious and breaking the difficulty contract.
+  const allChoices: Choice[] = pool.map(s => ({ englishName: s.englishName, surahNumber: s.number }));
 
   // Pick TOTAL_QUESTIONS random distinct surahs from the pool
   const picked: Surah[] = [];
