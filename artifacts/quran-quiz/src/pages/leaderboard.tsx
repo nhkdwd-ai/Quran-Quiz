@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { motion } from "framer-motion";
-import { Loader2, Trophy, ArrowLeft, Medal, Eraser } from "lucide-react";
-
-const CLEAR_KEY = "quranquiz:leaderboardClearedAt";
+import { Loader2, Trophy, ArrowLeft, Medal } from "lucide-react";
 
 type Entry = {
   rank: number;
@@ -45,11 +43,6 @@ export default function Leaderboard() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [clearedAt, setClearedAt] = useState<number | null>(() => {
-    const raw = typeof window !== "undefined" ? localStorage.getItem(CLEAR_KEY) : null;
-    const n = raw ? Number(raw) : NaN;
-    return Number.isFinite(n) ? n : null;
-  });
 
   useEffect(() => {
     let cancelled = false;
@@ -78,23 +71,6 @@ export default function Leaderboard() {
     return () => { cancelled = true; };
   }, [filter]);
 
-  /** Hide any score created before the user clicked Clear (local-only). */
-  const visibleEntries = clearedAt
-    ? entries.filter(e => new Date(e.createdAt).getTime() > clearedAt)
-    : entries;
-
-  const handleClearHistory = () => {
-    if (!window.confirm("Hide all current leaderboard entries from your view? This only affects your browser.")) return;
-    const now = Date.now();
-    localStorage.setItem(CLEAR_KEY, String(now));
-    setClearedAt(now);
-  };
-
-  const handleRestoreHistory = () => {
-    localStorage.removeItem(CLEAR_KEY);
-    setClearedAt(null);
-  };
-
   return (
     <div className="flex-1 flex flex-col px-4 sm:px-6 py-6 sm:py-10">
       <div className="w-full max-w-2xl mx-auto flex flex-col flex-1">
@@ -110,27 +86,10 @@ export default function Leaderboard() {
           <span className="flex items-center justify-center w-10 h-10 rounded-full bg-primary/10 text-primary">
             <Trophy className="w-5 h-5" />
           </span>
-          <div className="flex-1 min-w-0">
+          <div>
             <h1 className="text-2xl font-bold text-foreground">Leaderboard</h1>
             <p className="text-sm text-muted-foreground">Top scores across all players</p>
           </div>
-          {clearedAt ? (
-            <button
-              onClick={handleRestoreHistory}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-border text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors shrink-0"
-            >
-              Restore
-            </button>
-          ) : (
-            <button
-              onClick={handleClearHistory}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border border-border text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors shrink-0"
-              title="Hide existing entries from your view (local only)"
-            >
-              <Eraser className="w-3.5 h-3.5" />
-              Clear History
-            </button>
-          )}
         </div>
 
         {/* Difficulty filter pills */}
