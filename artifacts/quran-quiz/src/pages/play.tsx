@@ -3,18 +3,20 @@ import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2, Trophy, Lightbulb, Share2 } from "lucide-react";
 import confetti from "canvas-confetti";
-import { getSurahs, getAyahText, getAyahTranslation, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, pickRandomReciter, type Surah } from "@/lib/quran-api";
-import { useT } from "@/lib/i18n";
+import { getSurahs, getAyahText, getAyahTranslation, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, pickRandomReciter, getSurahDisplayName, type Surah } from "@/lib/quran-api";
+import { useT, useLang } from "@/lib/i18n";
 import { playCorrectSound, playIncorrectSound } from "@/lib/sfx";
 
 type Difficulty = "easy" | "normal" | "hard";
+
+type Choice = { englishName: string; surahNumber: number };
 
 type Question = {
   arabicText: string;
   correctSurahName: string;
   correctSurahNumber: number;
   ayahNumberInSurah: number;
-  choices: string[]; // 4 surah names, shuffled, one matches correctSurahName
+  choices: Choice[]; // 4 surah names + numbers, shuffled, one matches correctSurahNumber
   audioUrl: string;
   reciterName: string;
 };
@@ -52,30 +54,54 @@ function fallbackAudioUrl(surah: number, ayah: number): string {
 }
 
 /** Offline fallback — used if API calls fail. 10 well-known ayahs. */
-const FALLBACK_QUESTIONS: Omit<Question, "choices">[] = [
-  { arabicText: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", correctSurahName: "Al-Ikhlas", correctSurahNumber: 112, audioUrl: proxiedAudioUrl(fallbackAudioUrl(112, 1)) },
-  { arabicText: "قُلْ أَعُوذُ بِرَبِّ ٱلْفَلَقِ", correctSurahName: "Al-Falaq", correctSurahNumber: 113, audioUrl: proxiedAudioUrl(fallbackAudioUrl(113, 1)) },
-  { arabicText: "قُلْ أَعُوذُ بِرَبِّ ٱلنَّاسِ", correctSurahName: "An-Nas", correctSurahNumber: 114, audioUrl: proxiedAudioUrl(fallbackAudioUrl(114, 1)) },
-  { arabicText: "تَبَّتْ يَدَآ أَبِى لَهَبٍ وَتَبَّ", correctSurahName: "Al-Masad", correctSurahNumber: 111, audioUrl: proxiedAudioUrl(fallbackAudioUrl(111, 1)) },
-  { arabicText: "إِنَّآ أَعْطَيْنَٰكَ ٱلْكَوْثَرَ", correctSurahName: "Al-Kawthar", correctSurahNumber: 108, audioUrl: proxiedAudioUrl(fallbackAudioUrl(108, 1)) },
-  { arabicText: "إِذَا جَآءَ نَصْرُ ٱللَّهِ وَٱلْفَتْحُ", correctSurahName: "An-Nasr", correctSurahNumber: 110, audioUrl: proxiedAudioUrl(fallbackAudioUrl(110, 1)) },
-  { arabicText: "أَلَمْ تَرَ كَيْفَ فَعَلَ رَبُّكَ بِأَصْحَٰبِ ٱلْفِيلِ", correctSurahName: "Al-Fil", correctSurahNumber: 105, audioUrl: proxiedAudioUrl(fallbackAudioUrl(105, 1)) },
-  { arabicText: "لِإِيلَٰفِ قُرَيْشٍ", correctSurahName: "Quraysh", correctSurahNumber: 106, audioUrl: proxiedAudioUrl(fallbackAudioUrl(106, 1)) },
-  { arabicText: "أَرَءَيْتَ ٱلَّذِى يُكَذِّبُ بِٱلدِّينِ", correctSurahName: "Al-Ma'un", correctSurahNumber: 107, audioUrl: proxiedAudioUrl(fallbackAudioUrl(107, 1)) },
-  { arabicText: "وَيْلٌ لِّكُلِّ هُمَزَةٍ لُّمَزَةٍ", correctSurahName: "Al-Humazah", correctSurahNumber: 104, audioUrl: proxiedAudioUrl(fallbackAudioUrl(104, 1)) },
+type FallbackBase = {
+  arabicText: string;
+  correctSurahName: string;
+  correctSurahNumber: number;
+  ayahNumberInSurah: number;
+  audioUrl: string;
+  reciterName: string;
+};
+const FALLBACK_QUESTIONS: FallbackBase[] = [
+  { arabicText: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", correctSurahName: "Al-Ikhlas", correctSurahNumber: 112, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(112, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "قُلْ أَعُوذُ بِرَبِّ ٱلْفَلَقِ", correctSurahName: "Al-Falaq", correctSurahNumber: 113, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(113, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "قُلْ أَعُوذُ بِرَبِّ ٱلنَّاسِ", correctSurahName: "An-Nas", correctSurahNumber: 114, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(114, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "تَبَّتْ يَدَآ أَبِى لَهَبٍ وَتَبَّ", correctSurahName: "Al-Masad", correctSurahNumber: 111, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(111, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "إِنَّآ أَعْطَيْنَٰكَ ٱلْكَوْثَرَ", correctSurahName: "Al-Kawthar", correctSurahNumber: 108, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(108, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "إِذَا جَآءَ نَصْرُ ٱللَّهِ وَٱلْفَتْحُ", correctSurahName: "An-Nasr", correctSurahNumber: 110, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(110, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "أَلَمْ تَرَ كَيْفَ فَعَلَ رَبُّكَ بِأَصْحَٰبِ ٱلْفِيلِ", correctSurahName: "Al-Fil", correctSurahNumber: 105, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(105, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "لِإِيلَٰفِ قُرَيْشٍ", correctSurahName: "Quraysh", correctSurahNumber: 106, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(106, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "أَرَءَيْتَ ٱلَّذِى يُكَذِّبُ بِٱلدِّينِ", correctSurahName: "Al-Ma'un", correctSurahNumber: 107, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(107, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "وَيْلٌ لِّكُلِّ هُمَزَةٍ لُّمَزَةٍ", correctSurahName: "Al-Humazah", correctSurahNumber: 104, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(104, 1)), reciterName: "Mishary Rashid Alafasy" },
 ];
 
-const FALLBACK_POOL = [
-  "Al-Ikhlas", "Al-Falaq", "An-Nas", "Al-Masad", "Al-Kawthar", "An-Nasr",
-  "Al-Fil", "Quraysh", "Al-Ma'un", "Al-Humazah", "Al-Asr", "At-Takathur",
-  "Al-Qari'ah", "Al-Adiyat", "Az-Zalzalah", "Al-Bayyinah", "Al-Qadr",
-  "Al-Alaq", "At-Tin", "Ash-Sharh",
+const FALLBACK_POOL: Choice[] = [
+  { englishName: "Al-Ikhlas",   surahNumber: 112 },
+  { englishName: "Al-Falaq",    surahNumber: 113 },
+  { englishName: "An-Nas",      surahNumber: 114 },
+  { englishName: "Al-Masad",    surahNumber: 111 },
+  { englishName: "Al-Kawthar",  surahNumber: 108 },
+  { englishName: "An-Nasr",     surahNumber: 110 },
+  { englishName: "Al-Fil",      surahNumber: 105 },
+  { englishName: "Quraysh",     surahNumber: 106 },
+  { englishName: "Al-Ma'un",    surahNumber: 107 },
+  { englishName: "Al-Humazah",  surahNumber: 104 },
+  { englishName: "Al-Asr",      surahNumber: 103 },
+  { englishName: "At-Takathur", surahNumber: 102 },
+  { englishName: "Al-Qari'ah",  surahNumber: 101 },
+  { englishName: "Al-Adiyat",   surahNumber: 100 },
+  { englishName: "Az-Zalzalah", surahNumber: 99  },
+  { englishName: "Al-Bayyinah", surahNumber: 98  },
+  { englishName: "Al-Qadr",     surahNumber: 97  },
+  { englishName: "Al-Alaq",     surahNumber: 96  },
+  { englishName: "At-Tin",      surahNumber: 95  },
+  { englishName: "Ash-Sharh",   surahNumber: 94  },
 ];
 
-function buildChoices(correctName: string, distractorPool: string[]): string[] {
-  const wrong = distractorPool.filter(n => n !== correctName);
+function buildChoices(correct: Choice, distractorPool: Choice[]): Choice[] {
+  const wrong = distractorPool.filter(c => c.surahNumber !== correct.surahNumber);
   const picks = getRandomItems(wrong, 3);
-  const all = [...picks, correctName];
+  const all = [...picks, correct];
   return all.sort(() => Math.random() - 0.5);
 }
 
@@ -83,7 +109,7 @@ async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]
   const surahs = await getSurahs();
   const pool = poolForDifficulty(surahs, difficulty);
   // Distractors always come from the full surah list so choices aren't obviously biased.
-  const allNames = surahs.map(s => s.englishName);
+  const allChoices: Choice[] = surahs.map(s => ({ englishName: s.englishName, surahNumber: s.number }));
 
   // Pick TOTAL_QUESTIONS random distinct surahs from the pool
   const picked: Surah[] = [];
@@ -100,17 +126,17 @@ async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]
       const ayahNum = pickAyahNumber(s.numberOfAyahs, difficulty);
       const reciter = pickRandomReciter();
       try {
-        // Fetch uthmani text + this reciter's audio in parallel so the displayed Arabic matches the recitation.
         const [textAyah, audioAyah] = await Promise.all([
           getAyahText(s.number, ayahNum),
           getRandomAyahAudio(s.number, ayahNum, reciter.id),
         ]);
+        const correct: Choice = { englishName: s.englishName, surahNumber: s.number };
         return {
           arabicText: textAyah.text,
           correctSurahName: s.englishName,
           correctSurahNumber: s.number,
           ayahNumberInSurah: ayahNum,
-          choices: buildChoices(s.englishName, allNames),
+          choices: buildChoices(correct, allChoices),
           audioUrl: proxiedAudioUrl(audioAyah.audio),
           reciterName: reciter.name,
         } as Question;
@@ -128,7 +154,10 @@ async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]
 function buildFallbackQuestions(): Question[] {
   return FALLBACK_QUESTIONS.map(q => ({
     ...q,
-    choices: buildChoices(q.correctSurahName, FALLBACK_POOL),
+    choices: buildChoices(
+      { englishName: q.correctSurahName, surahNumber: q.correctSurahNumber },
+      FALLBACK_POOL,
+    ),
   })).sort(() => Math.random() - 0.5);
 }
 
@@ -144,6 +173,7 @@ export default function Play() {
   const search = useSearch();
   const difficulty = parseDifficulty(search);
   const t = useT();
+  const lang = useLang();
 
   const [phase, setPhase] = useState<"loading" | "playing" | "done" | "error">("loading");
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -267,34 +297,46 @@ export default function Play() {
     setAudioLoading(true);
 
     let disposed = false;
+    let playing = false;
     const cleanups: Array<() => void> = [];
 
+    const disarm = () => {
+      cleanups.forEach((fn) => fn());
+      cleanups.length = 0;
+    };
+
     const tryPlay = () => {
-      if (disposed) return Promise.resolve();
-      return a.play().catch((err) => {
-        // Only retry on autoplay-policy rejection (NotAllowedError). For
-        // other errors (e.g., network), leave the manual Play button to
-        // handle it.
-        if (err && err.name === "NotAllowedError" && !disposed) armRetry();
-      });
+      if (disposed || playing) return Promise.resolve();
+      const p = a.play();
+      if (!p || typeof p.then !== "function") {
+        playing = true;
+        disarm();
+        return Promise.resolve();
+      }
+      return p
+        .then(() => { playing = true; disarm(); })
+        .catch((err) => {
+          // NotAllowedError = autoplay-policy block. Listener stays armed so
+          // the next user gesture (anywhere on the page) retries.
+          if (err && err.name !== "NotAllowedError") disarm();
+        });
     };
 
     const armRetry = () => {
       const events: Array<keyof DocumentEventMap> = [
         "pointerdown", "touchstart", "keydown", "click",
       ];
-      const handler = () => {
-        cleanups.forEach((fn) => fn());
-        cleanups.length = 0;
-        tryPlay();
-      };
+      const handler = () => { tryPlay(); };
       events.forEach((ev) => {
-        const opts: AddEventListenerOptions = { once: true, capture: true };
+        const opts: AddEventListenerOptions = { capture: true };
         document.addEventListener(ev, handler, opts);
         cleanups.push(() => document.removeEventListener(ev, handler, opts));
       });
     };
 
+    // Arm the gesture-retry FIRST so any user tap during the audio-load
+    // window — even before play()'s promise rejects — gets captured.
+    armRetry();
     tryPlay();
 
     return () => {
@@ -409,7 +451,7 @@ export default function Play() {
     setScore(0);
     setCurrentIdx(0);
     setSelected(null);
-    buildQuestionsFromApi()
+    buildQuestionsFromApi(difficulty)
       .then(qs => { setQuestions(qs); setPhase("playing"); })
       .catch(() => {
         setQuestions(buildFallbackQuestions());
@@ -656,9 +698,10 @@ export default function Play() {
             {/* Choices */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {current.choices.map((choice) => {
-                const isCorrect = choice === current.correctSurahName;
-                const isSelected = selected === choice;
+                const isCorrect = choice.englishName === current.correctSurahName;
+                const isSelected = selected === choice.englishName;
                 const revealed = selected !== null;
+                const displayName = getSurahDisplayName(choice.surahNumber, choice.englishName, lang);
 
                 let style = "border-border hover:border-primary hover:bg-primary/5 bg-card text-foreground";
                 let icon = null;
@@ -676,12 +719,14 @@ export default function Play() {
 
                 return (
                   <button
-                    key={choice}
-                    onClick={() => handleChoice(choice)}
+                    key={choice.englishName}
+                    onClick={() => handleChoice(choice.englishName)}
                     disabled={revealed}
                     className={`w-full px-5 py-4 rounded-xl border-2 font-semibold text-base flex items-center justify-between gap-3 transition-all active:scale-[0.98] disabled:cursor-not-allowed ${style}`}
                   >
-                    <span className="text-left">{choice}</span>
+                    <span className={`text-left ${lang !== "en" ? "font-arabic text-lg" : ""}`}>
+                      {displayName}
+                    </span>
                     {icon}
                   </button>
                 );
