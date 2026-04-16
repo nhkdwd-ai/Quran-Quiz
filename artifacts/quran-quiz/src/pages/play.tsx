@@ -484,7 +484,15 @@ export default function Play() {
           onPause={() => setAudioPlaying(false)}
           onEnded={handleAudioEnded}
           onWaiting={() => setAudioLoading(true)}
-          onCanPlay={() => setAudioLoading(false)}
+          onCanPlay={(e) => {
+            setAudioLoading(false);
+            // If we set a src but the initial .play() raced with loading,
+            // start playback now that the browser is ready.
+            const a = e.currentTarget;
+            if (a.paused && a.currentTime === 0) {
+              a.play().catch(() => {});
+            }
+          }}
           onError={() => { setAudioPlaying(false); setAudioLoading(false); }}
         />
       </div>
