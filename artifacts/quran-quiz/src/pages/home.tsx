@@ -26,12 +26,13 @@ export default function Home() {
         transition={{ duration: 0.4 }}
         className="w-full max-w-md text-center"
       >
-        <div
-          className="text-5xl sm:text-6xl text-primary mb-5 font-arabic leading-none"
-          dir="rtl"
-          aria-hidden
-        >
-          ﷽
+        <div className="flex justify-center mb-5" aria-hidden>
+          <span
+            dir="rtl"
+            className="block text-4xl sm:text-5xl text-primary font-arabic leading-none text-center"
+          >
+            ﷽
+          </span>
         </div>
 
         <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-foreground mb-3">
