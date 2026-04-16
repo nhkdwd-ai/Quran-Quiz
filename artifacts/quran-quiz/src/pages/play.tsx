@@ -3,6 +3,7 @@ import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2, Trophy } from "lucide-react";
 import { getSurahs, getAyahText, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, pickRandomReciter, type Surah } from "@/lib/quran-api";
+import { useT } from "@/lib/i18n";
 
 type Difficulty = "easy" | "normal" | "hard";
 
@@ -138,6 +139,7 @@ export default function Play() {
   const [, setLocation] = useLocation();
   const search = useSearch();
   const difficulty = parseDifficulty(search);
+  const t = useT();
 
   const [phase, setPhase] = useState<"loading" | "playing" | "done" | "error">("loading");
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -263,7 +265,7 @@ export default function Play() {
     return (
       <div className="flex-1 flex flex-col items-center justify-center px-6 py-12 gap-3 text-muted-foreground">
         <Loader2 className="w-6 h-6 animate-spin text-primary" />
-        <p className="text-sm">Loading quiz…</p>
+        <p className="text-sm">{t("loadingQuiz")}</p>
       </div>
     );
   }
@@ -272,7 +274,7 @@ export default function Play() {
   if (phase === "done") {
     const pct = Math.round((score / questions.length) * 100);
     const emoji = pct === 100 ? "🌟" : pct >= 70 ? "🎉" : pct >= 40 ? "💪" : "📖";
-    const msg = pct === 100 ? "Perfect! MashAllah!" : pct >= 70 ? "Great job!" : pct >= 40 ? "Keep practicing!" : "Don't give up!";
+    const msg = pct === 100 ? t("perfectMsg") : pct >= 70 ? t("greatMsg") : pct >= 40 ? t("keepMsg") : t("dontGiveUp");
 
     return (
       <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
@@ -284,11 +286,11 @@ export default function Play() {
           <div className="text-6xl mb-4">{emoji}</div>
           <h1 className="text-3xl sm:text-4xl font-bold text-foreground mb-2">{msg}</h1>
           <p className="text-lg text-muted-foreground mb-2">
-            You scored <span className="text-primary font-bold text-2xl">{score}</span>
+            {t("youScored")} <span className="text-primary font-bold text-2xl">{score}</span>
             <span className="text-muted-foreground"> / {questions.length}</span>
           </p>
           <p className="text-xs uppercase tracking-wider text-muted-foreground mb-7">
-            Difficulty: {difficulty === "hard" ? "Hafiz Mode" : difficulty}
+            {t("difficulty")}: {difficulty === "hard" ? t("hardLabel") : difficulty === "easy" ? t("easyLabel") : t("normalLabel")}
           </p>
 
           {/* Save-to-leaderboard block */}
@@ -302,7 +304,7 @@ export default function Play() {
                 value={playerName}
                 onChange={(e) => setPlayerName(e.target.value)}
                 maxLength={20}
-                placeholder="Your name"
+                placeholder={t("yourName")}
                 className="w-full px-4 py-3 rounded-xl border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
               />
               <button
@@ -311,15 +313,15 @@ export default function Play() {
                 className="w-full inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full bg-primary text-primary-foreground font-semibold text-base shadow-lg shadow-primary/20 hover:bg-primary/90 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Trophy className="w-4 h-4" />
-                {saveStatus === "saving" ? "Saving…" : "Save to Leaderboard"}
+                {saveStatus === "saving" ? t("saving") : t("saveToLeaderboard")}
               </button>
               {saveStatus === "error" && (
-                <p className="text-xs text-red-600">Couldn't save — try again.</p>
+                <p className="text-xs text-red-600">{t("saveError")}</p>
               )}
             </form>
           ) : (
             <div className="mb-4 p-3 rounded-xl bg-primary/10 text-primary text-sm font-medium">
-              ✓ Saved to leaderboard
+              {t("savedToLeaderboard")}
             </div>
           )}
 
@@ -329,21 +331,21 @@ export default function Play() {
               className="w-full inline-flex items-center justify-center gap-2 px-8 py-3 rounded-full border border-border text-foreground font-medium text-base hover:bg-muted/50 active:scale-[0.98] transition-all"
             >
               <Trophy className="w-4 h-4" />
-              View Leaderboard
+              {t("viewLeaderboard")}
             </button>
             <button
               onClick={handleRestart}
               className="w-full inline-flex items-center justify-center gap-2 px-8 py-3 rounded-full border border-border text-foreground font-medium text-base hover:bg-muted/50 active:scale-[0.98] transition-all"
             >
               <RotateCw className="w-4 h-4" />
-              Play Again
+              {t("playAgain")}
             </button>
             <button
               onClick={() => setLocation("/")}
               className="w-full inline-flex items-center justify-center gap-2 px-8 py-3 rounded-full text-muted-foreground font-medium text-sm hover:text-foreground active:scale-[0.98] transition-all"
             >
               <HomeIcon className="w-4 h-4" />
-              Home
+              {t("home")}
             </button>
           </div>
         </motion.div>
@@ -359,10 +361,10 @@ export default function Play() {
         {/* Top bar: progress + score */}
         <div className="flex items-center justify-between mb-5">
           <span className="text-sm font-medium text-muted-foreground">
-            Question <span className="text-foreground font-bold">{currentIdx + 1}</span> of {questions.length}
+            {t("questionLabel")} <span className="text-foreground font-bold">{currentIdx + 1}</span> {t("of")} {questions.length}
           </span>
           <span className="text-sm font-semibold px-3 py-1 rounded-full bg-primary/10 text-primary">
-            Score: {score}
+            {t("score")}: {score}
           </span>
         </div>
 
@@ -379,7 +381,7 @@ export default function Play() {
         {/* Fallback notice */}
         {usedFallback && currentIdx === 0 && (
           <p className="text-xs text-amber-600 dark:text-amber-400 text-center mb-4">
-            Offline mode — using sample questions
+            {t("offlineMode")}
           </p>
         )}
 
@@ -396,7 +398,7 @@ export default function Play() {
             <div className="bg-card border border-border rounded-2xl px-5 py-8 sm:py-10 mb-6 sm:mb-8">
               <div className="flex items-center justify-center gap-2 mb-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  {audioLoading ? "Loading ayah…" : "Which surah is this ayah from?"}
+                  {audioLoading ? t("loadingAyah") : t("whichSurah")}
                 </p>
                 <button
                   onClick={toggleAudio}
@@ -421,7 +423,7 @@ export default function Play() {
               </p>
               {current.reciterName && (
                 <p className="text-xs text-muted-foreground text-center mt-4">
-                  Recited by <span className="text-foreground font-medium">{current.reciterName}</span>
+                  {t("recitedBy")} <span className="text-foreground font-medium">{current.reciterName}</span>
                 </p>
               )}
             </div>
@@ -469,8 +471,8 @@ export default function Play() {
                 onClick={advance}
                 className="mt-5 w-full sm:w-auto sm:self-end px-6 py-3.5 rounded-xl bg-primary text-primary-foreground font-semibold flex items-center justify-center gap-2 hover:bg-primary/90 active:scale-[0.98] transition-all"
               >
-                {currentIdx + 1 >= questions.length ? "See Results" : "Next Question"}
-                <ChevronRight className="w-5 h-5" />
+                {currentIdx + 1 >= questions.length ? t("seeResults") : t("nextQuestion")}
+                <ChevronRight className="w-5 h-5 rtl:rotate-180" />
               </motion.button>
             )}
           </motion.div>

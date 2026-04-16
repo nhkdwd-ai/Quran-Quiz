@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { motion } from "framer-motion";
 import { Loader2, Trophy, ArrowLeft, Medal } from "lucide-react";
+import { useT } from "@/lib/i18n";
 
 type Entry = {
   rank: number;
@@ -16,33 +17,35 @@ type Entry = {
 
 type Filter = "all" | "easy" | "normal" | "hard";
 
-const FILTERS: { id: Filter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "easy", label: "Easy" },
-  { id: "normal", label: "Normal" },
-  { id: "hard", label: "Hafiz" },
-];
-
-function difficultyBadge(d: Entry["difficulty"]) {
-  if (!d) return null;
-  const styles: Record<string, string> = {
-    easy: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
-    normal: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
-    hard: "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300",
-  };
-  return (
-    <span className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full ${styles[d]}`}>
-      {d}
-    </span>
-  );
-}
-
 export default function Leaderboard() {
   const [, setLocation] = useLocation();
+  const t = useT();
   const [filter, setFilter] = useState<Filter>("all");
   const [entries, setEntries] = useState<Entry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+
+  const FILTERS: { id: Filter; label: string }[] = [
+    { id: "all", label: t("filterAll") },
+    { id: "easy", label: t("filterEasy") },
+    { id: "normal", label: t("filterNormal") },
+    { id: "hard", label: t("filterHard") },
+  ];
+
+  const difficultyBadge = (d: Entry["difficulty"]) => {
+    if (!d) return null;
+    const styles: Record<string, string> = {
+      easy: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
+      normal: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
+      hard: "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300",
+    };
+    const labelKey = d === "easy" ? "filterEasy" : d === "normal" ? "filterNormal" : "filterHard";
+    return (
+      <span className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full ${styles[d]}`}>
+        {t(labelKey)}
+      </span>
+    );
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -78,8 +81,8 @@ export default function Leaderboard() {
           onClick={() => setLocation("/")}
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground mb-4 self-start transition-colors"
         >
-          <ArrowLeft className="w-4 h-4" />
-          Home
+          <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+          {t("home")}
         </button>
 
         <div className="flex items-center gap-3 mb-6">
@@ -87,8 +90,8 @@ export default function Leaderboard() {
             <Trophy className="w-5 h-5" />
           </span>
           <div>
-            <h1 className="text-2xl font-bold text-foreground">Leaderboard</h1>
-            <p className="text-sm text-muted-foreground">Top scores across all players</p>
+            <h1 className="text-2xl font-bold text-foreground">{t("leaderboardTitle")}</h1>
+            <p className="text-sm text-muted-foreground">{t("leaderboardSubtitle")}</p>
           </div>
         </div>
 
@@ -112,38 +115,38 @@ export default function Leaderboard() {
         {loading && (
           <div className="flex flex-col items-center justify-center py-16 gap-3 text-muted-foreground">
             <Loader2 className="w-6 h-6 animate-spin" />
-            <p className="text-sm">Loading scores…</p>
+            <p className="text-sm">{t("loadingScores")}</p>
           </div>
         )}
 
         {!loading && error && (
           <div className="flex flex-col items-center justify-center py-16 gap-2 text-muted-foreground">
-            <p className="text-sm">Couldn't load the leaderboard.</p>
+            <p className="text-sm">{t("loadError")}</p>
             <button
               onClick={() => setFilter(f => f)}
               className="text-sm text-primary hover:underline"
             >
-              Try again
+              {t("tryAgain")}
             </button>
           </div>
         )}
 
-        {!loading && !error && visibleEntries.length === 0 && (
+        {!loading && !error && entries.length === 0 && (
           <div className="flex flex-col items-center justify-center py-16 gap-3 text-muted-foreground">
             <Trophy className="w-8 h-8 opacity-40" />
-            <p className="text-sm">No scores yet — be the first to play!</p>
+            <p className="text-sm">{t("noScoresYet")}</p>
             <button
               onClick={() => setLocation("/")}
               className="mt-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90"
             >
-              Start a Quiz
+              {t("startQuiz")}
             </button>
           </div>
         )}
 
-        {!loading && !error && visibleEntries.length > 0 && (
+        {!loading && !error && entries.length > 0 && (
           <ol className="flex flex-col gap-2">
-            {visibleEntries.map((e, i) => {
+            {entries.map((e, i) => {
               const isTop3 = e.rank <= 3;
               const medalColor = ["text-yellow-500", "text-gray-400", "text-amber-700"][e.rank - 1];
               return (
@@ -165,12 +168,12 @@ export default function Leaderboard() {
                       {difficultyBadge(e.difficulty)}
                     </div>
                     <span className="text-xs text-muted-foreground">
-                      {e.correctAnswers}/{e.totalQuestions} correct
+                      {e.correctAnswers}/{e.totalQuestions} {t("correctLabel")}
                     </span>
                   </div>
-                  <div className="text-right shrink-0">
+                  <div className="text-end shrink-0">
                     <div className="text-lg font-bold text-primary leading-none">{e.score}</div>
-                    <div className="text-[10px] uppercase tracking-wider text-muted-foreground mt-0.5">pts</div>
+                    <div className="text-[10px] uppercase tracking-wider text-muted-foreground mt-0.5">{t("ptsLabel")}</div>
                   </div>
                 </motion.li>
               );

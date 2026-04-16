@@ -1,22 +1,19 @@
 import { useLocation } from "wouter";
 import { motion } from "framer-motion";
 import { Trophy, Zap, Star, Flame } from "lucide-react";
+import { useT } from "@/lib/i18n";
 
-type Level = {
-  id: "easy" | "normal" | "hard";
-  label: string;
-  hint: string;
-  icon: typeof Zap;
-};
+type LevelId = "easy" | "normal" | "hard";
 
-const LEVELS: Level[] = [
-  { id: "easy", label: "Easy", hint: "Short Juz 30 surahs", icon: Zap },
-  { id: "normal", label: "Normal", hint: "Popular well-known surahs", icon: Star },
-  { id: "hard", label: "Hafiz Mode", hint: "Deep ayahs from surahs 1–77", icon: Flame },
+const LEVELS: { id: LevelId; labelKey: "easyLabel" | "normalLabel" | "hardLabel"; hintKey: "easyHint" | "normalHint" | "hardHint"; icon: typeof Zap }[] = [
+  { id: "easy", labelKey: "easyLabel", hintKey: "easyHint", icon: Zap },
+  { id: "normal", labelKey: "normalLabel", hintKey: "normalHint", icon: Star },
+  { id: "hard", labelKey: "hardLabel", hintKey: "hardHint", icon: Flame },
 ];
 
 export default function Home() {
   const [, setLocation] = useLocation();
+  const t = useT();
 
   return (
     <div className="flex-1 flex flex-col items-center justify-center px-6 py-10">
@@ -40,26 +37,26 @@ export default function Home() {
         </h1>
 
         <p className="text-base text-muted-foreground leading-relaxed mb-8">
-          Read an ayah, pick the correct surah.
+          {t("tagline")}
         </p>
 
         <p className="text-xs uppercase tracking-wider text-muted-foreground mb-3">
-          Choose difficulty
+          {t("chooseDifficulty")}
         </p>
 
         <div className="flex flex-col gap-2.5 mb-6">
-          {LEVELS.map(({ id, label, hint, icon: Icon }) => (
+          {LEVELS.map(({ id, labelKey, hintKey, icon: Icon }) => (
             <button
               key={id}
               onClick={() => setLocation(`/play?difficulty=${id}`)}
-              className="w-full flex items-center gap-4 px-5 py-4 rounded-xl border-2 border-border bg-card hover:border-primary hover:bg-primary/5 active:scale-[0.98] transition-all text-left"
+              className="w-full flex items-center gap-4 px-5 py-4 rounded-xl border-2 border-border bg-card hover:border-primary hover:bg-primary/5 active:scale-[0.98] transition-all text-start"
             >
               <span className="flex items-center justify-center w-10 h-10 rounded-full bg-primary/10 text-primary shrink-0">
                 <Icon className="w-5 h-5" />
               </span>
               <span className="flex flex-col flex-1 min-w-0">
-                <span className="font-semibold text-foreground">{label}</span>
-                <span className="text-xs text-muted-foreground">{hint}</span>
+                <span className="font-semibold text-foreground">{t(labelKey)}</span>
+                <span className="text-xs text-muted-foreground">{t(hintKey)}</span>
               </span>
             </button>
           ))}
@@ -70,10 +67,10 @@ export default function Home() {
           className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary transition-colors"
         >
           <Trophy className="w-4 h-4" />
-          View Leaderboard
+          {t("viewLeaderboard")}
         </button>
 
-        <p className="text-xs text-muted-foreground mt-6">10 questions · about a minute</p>
+        <p className="text-xs text-muted-foreground mt-6">{t("quizInfo")}</p>
       </motion.div>
     </div>
   );
