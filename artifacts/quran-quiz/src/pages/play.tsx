@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2, Trophy } from "lucide-react";
-import { getSurahs, getAyahText, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, pickRandomReciter, type Surah } from "@/lib/quran-api";
+import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2, Trophy, Lightbulb, Share2 } from "lucide-react";
+import confetti from "canvas-confetti";
+import { getSurahs, getAyahText, getAyahTranslation, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, pickRandomReciter, type Surah } from "@/lib/quran-api";
 import { useT } from "@/lib/i18n";
+import { playCorrectSound, playIncorrectSound } from "@/lib/sfx";
 
 type Difficulty = "easy" | "normal" | "hard";
 
@@ -11,6 +13,7 @@ type Question = {
   arabicText: string;
   correctSurahName: string;
   correctSurahNumber: number;
+  ayahNumberInSurah: number;
   choices: string[]; // 4 surah names, shuffled, one matches correctSurahName
   audioUrl: string;
   reciterName: string;
@@ -106,6 +109,7 @@ async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]
           arabicText: textAyah.text,
           correctSurahName: s.englishName,
           correctSurahNumber: s.number,
+          ayahNumberInSurah: ayahNum,
           choices: buildChoices(s.englishName, allNames),
           audioUrl: proxiedAudioUrl(audioAyah.audio),
           reciterName: reciter.name,
@@ -150,9 +154,16 @@ export default function Play() {
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [audioLoading, setAudioLoading] = useState(false);
 
+  // Translation-hint state (per question)
+  const [hintText, setHintText] = useState<string | null>(null);
+  const [hintLoading, setHintLoading] = useState(false);
+  const [hintError, setHintError] = useState(false);
+
   // End-of-quiz state
   const [playerName, setPlayerName] = useState("");
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [isNewHighScore, setIsNewHighScore] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -177,6 +188,19 @@ export default function Play() {
     const name = playerName.trim().slice(0, 20);
     if (!name) return;
     setSaveStatus("saving");
+
+    // Check current top score for this difficulty BEFORE saving, so we can
+    // detect whether the player just set a new high score.
+    let prevTop = 0;
+    try {
+      const topRes = await fetch(`/api/leaderboard?gameMode=surah&difficulty=${difficulty}&limit=1`);
+      if (topRes.ok) {
+        const topData = await topRes.json();
+        const top = topData.entries?.[0];
+        if (top && typeof top.score === "number") prevTop = top.score;
+      }
+    } catch { /* ignore — treat as no previous top */ }
+
     try {
       const res = await fetch("/api/scores", {
         method: "POST",
@@ -192,8 +216,36 @@ export default function Play() {
       });
       if (!res.ok) throw new Error(String(res.status));
       setSaveStatus("saved");
+
+      if (score > prevTop) {
+        setIsNewHighScore(true);
+        fireHighScoreConfetti();
+      }
     } catch {
       setSaveStatus("error");
+    }
+  };
+
+  /** Copy a shareable message to the clipboard. */
+  const handleShare = async () => {
+    const url = typeof window !== "undefined" ? window.location.origin : "";
+    const msg = `I just scored ${score} on QuranQuiz! 📖 Can you beat my streak? Try it here: ${url}`;
+    try {
+      await navigator.clipboard.writeText(msg);
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 2500);
+    } catch {
+      // Fallback for browsers without clipboard access
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = msg;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        setShareCopied(true);
+        window.setTimeout(() => setShareCopied(false), 2500);
+      } catch { /* nothing else we can do */ }
     }
   };
 
@@ -231,8 +283,54 @@ export default function Play() {
     if (selected) return; // lock after first click
     setSelected(choice);
     const isCorrect = choice === current.correctSurahName;
-    if (isCorrect) setScore(s => s + 1);
+    if (isCorrect) {
+      setScore(s => s + 1);
+      playCorrectSound();
+    } else {
+      playIncorrectSound();
+    }
     // Audio keeps playing; user clicks "Next" when ready.
+  };
+
+  /** Fetch + show the English translation as a hint for the current question. */
+  const handleShowHint = async () => {
+    if (!current) return;
+    if (hintText) return; // already shown
+    setHintLoading(true);
+    setHintError(false);
+    try {
+      const translation = await getAyahTranslation(
+        current.correctSurahNumber,
+        current.ayahNumberInSurah,
+      );
+      if (translation) setHintText(translation);
+      else setHintError(true);
+    } catch {
+      setHintError(true);
+    } finally {
+      setHintLoading(false);
+    }
+  };
+
+  /** Reset hint state whenever the question changes. */
+  useEffect(() => {
+    setHintText(null);
+    setHintError(false);
+    setHintLoading(false);
+  }, [currentIdx]);
+
+  /** Fire a burst of green + gold confetti for a new high score. */
+  const fireHighScoreConfetti = () => {
+    const greens = ["#2CA01C", "#4BBF3A", "#1F7A14"];
+    const golds = ["#FFD700", "#FFC107", "#F5B300"];
+    const colors = [...greens, ...golds];
+    // Two angled bursts for a richer effect
+    confetti({ particleCount: 120, spread: 70, startVelocity: 55, origin: { x: 0.2, y: 0.7 }, colors });
+    confetti({ particleCount: 120, spread: 70, startVelocity: 55, origin: { x: 0.8, y: 0.7 }, colors });
+    // A follow-up gentle shower
+    window.setTimeout(() => {
+      confetti({ particleCount: 80, spread: 100, startVelocity: 35, origin: { x: 0.5, y: 0.4 }, colors });
+    }, 250);
   };
 
   const handleAudioEnded = () => {
@@ -293,6 +391,19 @@ export default function Play() {
         >
           <div className="text-6xl mb-4">{emoji}</div>
           <h1 className="text-3xl sm:text-4xl font-bold text-foreground mb-2">{msg}</h1>
+          {isNewHighScore && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.8 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="mx-auto mb-3 inline-flex items-center gap-2 px-3 py-1 rounded-full text-sm font-bold"
+              style={{
+                background: "linear-gradient(90deg, #2CA01C, #FFD700)",
+                color: "#fff",
+              }}
+            >
+              {t("newHighScore")}
+            </motion.div>
+          )}
           <p className="text-lg text-muted-foreground mb-2">
             {t("youScored")} <span className="text-primary font-bold text-2xl">{score}</span>
             <span className="text-muted-foreground"> / {questions.length}</span>
@@ -334,6 +445,13 @@ export default function Play() {
           )}
 
           <div className="flex flex-col gap-3">
+            <button
+              onClick={handleShare}
+              className="w-full inline-flex items-center justify-center gap-2 px-8 py-3 rounded-full border-2 border-primary/40 text-primary font-semibold text-base bg-primary/5 hover:bg-primary/10 active:scale-[0.98] transition-all"
+            >
+              <Share2 className="w-4 h-4" />
+              {shareCopied ? t("linkCopied") : t("challengeFriend")}
+            </button>
             <button
               onClick={() => setLocation("/leaderboard")}
               className="w-full inline-flex items-center justify-center gap-2 px-8 py-3 rounded-full border border-border text-foreground font-medium text-base hover:bg-muted/50 active:scale-[0.98] transition-all"
@@ -435,6 +553,42 @@ export default function Play() {
                   {t("recitedBy")} <span className="text-foreground font-medium">{current.reciterName}</span>
                 </p>
               )}
+
+              {/* Show-Hint button + revealed translation */}
+              <div className="mt-5 flex flex-col items-center gap-2">
+                {!hintText && !hintLoading && !hintError && (
+                  <button
+                    onClick={handleShowHint}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border border-border text-muted-foreground hover:text-primary hover:border-primary/50 transition-colors"
+                  >
+                    <Lightbulb className="w-3.5 h-3.5" />
+                    {t("showHint")}
+                  </button>
+                )}
+                {hintLoading && (
+                  <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    {t("loadingTranslation")}
+                  </span>
+                )}
+                {hintError && !hintText && (
+                  <span className="text-xs text-muted-foreground">{t("translationError")}</span>
+                )}
+                {hintText && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="w-full mt-1 px-4 py-3 rounded-lg bg-primary/5 border border-primary/15"
+                  >
+                    <p className="text-[10px] uppercase tracking-wider text-primary font-semibold mb-1 text-center">
+                      {t("translationTitle")}
+                    </p>
+                    <p lang="en" dir="ltr" className="text-sm text-foreground text-center leading-relaxed italic">
+                      "{hintText}"
+                    </p>
+                  </motion.div>
+                )}
+              </div>
             </div>
 
             {/* Choices */}
@@ -477,18 +631,18 @@ export default function Play() {
               <motion.div
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="mt-5 flex flex-col sm:flex-row sm:items-center sm:justify-end gap-3"
+                className="mt-4 flex flex-col items-center gap-2"
               >
                 {audioPlaying && (
-                  <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-                    <Volume2 className="w-4 h-4 text-primary animate-pulse" />
-                    {t("listeningToFullAyah")}
+                  <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-muted-foreground text-center">
+                    <Volume2 className="w-3.5 h-3.5 text-primary animate-pulse shrink-0" />
+                    <span className="truncate">{t("listeningToFullAyah")}</span>
                   </span>
                 )}
                 <button
                   onClick={advance}
                   style={{ backgroundColor: "#2CA01C" }}
-                  className="w-full sm:w-auto px-7 py-3.5 rounded-xl text-white font-bold text-base shadow-lg shadow-[#2CA01C]/25 flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all"
+                  className="w-full sm:w-auto sm:min-w-[14rem] px-6 py-3.5 rounded-xl text-white font-bold text-base shadow-lg shadow-[#2CA01C]/25 flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all"
                 >
                   {currentIdx + 1 >= questions.length ? t("seeResults") : t("nextQuestion")}
                   <ChevronRight className="w-5 h-5 rtl:rotate-180" />
