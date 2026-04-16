@@ -163,11 +163,16 @@ export default function Leaderboard() {
                     {isTop3 ? <Medal className={`w-4 h-4 ${medalColor}`} /> : e.rank}
                   </div>
                   <div className="flex flex-col flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-foreground truncate">{e.playerName}</span>
-                      {difficultyBadge(e.difficulty)}
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="font-semibold text-foreground truncate min-w-0 flex-1"
+                        title={e.playerName}
+                      >
+                        {e.playerName}
+                      </span>
+                      <span className="shrink-0">{difficultyBadge(e.difficulty)}</span>
                     </div>
-                    <span className="text-xs text-muted-foreground">
+                    <span className="text-xs text-muted-foreground truncate">
                       {e.correctAnswers}/{e.totalQuestions} {t("correctLabel")}
                     </span>
                   </div>

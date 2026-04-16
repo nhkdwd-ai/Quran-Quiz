@@ -228,7 +228,8 @@ export default function Play() {
 
   /** Copy a shareable message to the clipboard. */
   const handleShare = async () => {
-    const url = typeof window !== "undefined" ? window.location.origin : "";
+    // Always point friends at the live deploy, not localhost or preview URLs.
+    const url = "https://quran-quiz--nhkdwd.replit.app/";
     const msg = `I just scored ${score} on QuranQuiz! 📖 Can you beat my streak? Try it here: ${url}`;
     try {
       await navigator.clipboard.writeText(msg);
@@ -299,8 +300,30 @@ export default function Play() {
     return () => {
       disposed = true;
       cleanups.forEach((fn) => fn());
+      // Release the previous question's decoded audio buffer so memory
+      // doesn't creep up across 20–30 questions. Pausing + clearing src +
+      // calling load() tells the browser to free the media resource.
+      try {
+        a.pause();
+        a.removeAttribute("src");
+        a.load();
+      } catch { /* element may already be detached */ }
     };
   }, [currentIdx, phase, current]);
+
+  // Final cleanup on full unmount (e.g., leaving the /play route) so we
+  // never leave a dangling audio element holding a buffer.
+  useEffect(() => {
+    return () => {
+      const a = audioRef.current;
+      if (!a) return;
+      try {
+        a.pause();
+        a.removeAttribute("src");
+        a.load();
+      } catch { /* no-op */ }
+    };
+  }, []);
 
   const advance = () => {
     // Stop any lingering audio immediately so it can't overlap with the next question.
