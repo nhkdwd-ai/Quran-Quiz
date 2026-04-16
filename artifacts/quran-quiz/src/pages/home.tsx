@@ -12,7 +12,7 @@ type Level = {
 const LEVELS: Level[] = [
   { id: "easy", label: "Easy", hint: "Short Juz 30 surahs", icon: Zap },
   { id: "normal", label: "Normal", hint: "Popular well-known surahs", icon: Star },
-  { id: "hard", label: "Hard", hint: "Any surah in the Quran", icon: Flame },
+  { id: "hard", label: "Hafiz Mode", hint: "Deep ayahs from surahs 1–77", icon: Flame },
 ];
 
 export default function Home() {

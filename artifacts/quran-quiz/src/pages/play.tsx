@@ -18,12 +18,25 @@ const TOTAL_QUESTIONS = 10;
 
 /** Filter which surahs can be selected based on difficulty.
  *  - easy: Juz 30 (surahs 78–114, short and most familiar)
- *  - normal: Juz 27–30 + popular longer surahs (surahs 50–114 + a few classics)
- *  - hard: all 114 surahs */
+ *  - normal: Juz 27–30 + popular longer surahs (surahs 50–114)
+ *  - hard (Hafiz Mode): surahs 1–77 only, no Juz 30, deeper ayahs */
 function poolForDifficulty(surahs: Surah[], difficulty: Difficulty): Surah[] {
   if (difficulty === "easy") return surahs.filter(s => s.number >= 78);
   if (difficulty === "normal") return surahs.filter(s => s.number >= 50);
-  return surahs;
+  return surahs.filter(s => s.number < 78);
+}
+
+/** Pick which ayah number to quote based on difficulty.
+ *  Easy/Normal: early ayahs (more recognizable).
+ *  Hafiz Mode: skip the first couple of ayahs — pull from deeper in the surah. */
+function pickAyahNumber(numberOfAyahs: number, difficulty: Difficulty): number {
+  if (difficulty === "hard") {
+    const start = Math.min(3, numberOfAyahs);
+    const end = numberOfAyahs;
+    if (end <= start) return end;
+    return getRandomInt(start, end);
+  }
+  return getRandomInt(1, Math.min(numberOfAyahs, 7));
 }
 
 /** Build an everyayah.com CDN url so fallback audio works even if the main API is down */
@@ -79,7 +92,7 @@ async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]
 
   const results = await Promise.all(
     picked.map(async (s) => {
-      const ayahNum = getRandomInt(1, Math.min(s.numberOfAyahs, 7)); // early ayahs tend to be shorter & more recognizable
+      const ayahNum = pickAyahNumber(s.numberOfAyahs, difficulty);
       try {
         // Fetch uthmani text + alafasy audio in parallel so the displayed Arabic matches the recitation.
         const [textAyah, audioAyah] = await Promise.all([
@@ -270,7 +283,7 @@ export default function Play() {
             <span className="text-muted-foreground"> / {questions.length}</span>
           </p>
           <p className="text-xs uppercase tracking-wider text-muted-foreground mb-7">
-            Difficulty: {difficulty}
+            Difficulty: {difficulty === "hard" ? "Hafiz Mode" : difficulty}
           </p>
 
           {/* Save-to-leaderboard block */}

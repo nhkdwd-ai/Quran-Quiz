@@ -20,7 +20,7 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "easy", label: "Easy" },
   { id: "normal", label: "Normal" },
-  { id: "hard", label: "Hard" },
+  { id: "hard", label: "Hafiz" },
 ];
 
 function difficultyBadge(d: Entry["difficulty"]) {
