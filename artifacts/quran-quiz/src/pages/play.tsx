@@ -251,7 +251,12 @@ export default function Play() {
 
   const current = questions[currentIdx];
 
-  // Auto-play audio whenever the current question changes
+  // Auto-play audio whenever the current question changes.
+  // Browsers may block autoplay until a user gesture is registered on THIS
+  // page — the navigation click from /home doesn't always count by the time
+  // the audio buffer finishes loading. If play() rejects, we arm a one-time
+  // listener that retries on the next pointer/keyboard/touch interaction so
+  // audio starts the instant the user taps anywhere (an answer, hint, etc).
   useEffect(() => {
     if (phase !== "playing" || !current) return;
     const a = audioRef.current;
@@ -259,8 +264,42 @@ export default function Play() {
     a.src = current.audioUrl;
     a.currentTime = 0;
     setAudioLoading(true);
-    // browsers may block autoplay until first user gesture; first gesture is "Start Quiz" on home
-    a.play().catch(() => { /* silently ignore — user will see it's not playing */ });
+
+    let disposed = false;
+    const cleanups: Array<() => void> = [];
+
+    const tryPlay = () => {
+      if (disposed) return Promise.resolve();
+      return a.play().catch((err) => {
+        // Only retry on autoplay-policy rejection (NotAllowedError). For
+        // other errors (e.g., network), leave the manual Play button to
+        // handle it.
+        if (err && err.name === "NotAllowedError" && !disposed) armRetry();
+      });
+    };
+
+    const armRetry = () => {
+      const events: Array<keyof DocumentEventMap> = [
+        "pointerdown", "touchstart", "keydown", "click",
+      ];
+      const handler = () => {
+        cleanups.forEach((fn) => fn());
+        cleanups.length = 0;
+        tryPlay();
+      };
+      events.forEach((ev) => {
+        const opts: AddEventListenerOptions = { once: true, capture: true };
+        document.addEventListener(ev, handler, opts);
+        cleanups.push(() => document.removeEventListener(ev, handler, opts));
+      });
+    };
+
+    tryPlay();
+
+    return () => {
+      disposed = true;
+      cleanups.forEach((fn) => fn());
+    };
   }, [currentIdx, phase, current]);
 
   const advance = () => {
