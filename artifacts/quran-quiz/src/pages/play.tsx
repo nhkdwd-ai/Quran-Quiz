@@ -3,7 +3,7 @@ import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2, Trophy, Lightbulb, Share2 } from "lucide-react";
 import confetti from "canvas-confetti";
-import { getSurahs, getAyahText, getAyahTranslation, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, pickRandomReciter, getSurahDisplayName, type Surah } from "@/lib/quran-api";
+import { getSurahs, getAyahText, getAyahTranslation, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, pickRandomReciter, getSurahDisplayName, SURAH_TO_JUZ, type Surah } from "@/lib/quran-api";
 import { useT, useLang } from "@/lib/i18n";
 import { playCorrectSound, playIncorrectSound } from "@/lib/sfx";
 
@@ -24,13 +24,16 @@ type Question = {
 const TOTAL_QUESTIONS = 10;
 
 /** Filter which surahs can be selected based on difficulty.
- *  - easy: Juz 30 (surahs 78–114, short and most familiar)
- *  - normal: Juz 27–30 + popular longer surahs (surahs 50–114)
- *  - hard (Hafiz Mode): surahs 1–77 only, no Juz 30, deeper ayahs */
+ *  - easy: last 2 juz (Juz 29–30)
+ *  - normal: middle juz (Juz 11–28)
+ *  - hard (Hafiz Mode): first 10 juz (long, heavy surahs) */
 function poolForDifficulty(surahs: Surah[], difficulty: Difficulty): Surah[] {
-  if (difficulty === "easy") return surahs.filter(s => s.number >= 78);
-  if (difficulty === "normal") return surahs.filter(s => s.number >= 50);
-  return surahs.filter(s => s.number < 78);
+  return surahs.filter(s => {
+    const juz = SURAH_TO_JUZ[s.number] ?? 30;
+    if (difficulty === "easy")   return juz >= 29;             // last 2 juz
+    if (difficulty === "normal") return juz >= 11 && juz <= 28; // middle
+    return juz <= 10;                                          // first 10 juz
+  });
 }
 
 /** Pick which ayah number to quote based on difficulty.
@@ -341,20 +344,18 @@ export default function Play() {
 
     return () => {
       disposed = true;
-      cleanups.forEach((fn) => fn());
-      // Release the previous question's decoded audio buffer so memory
-      // doesn't creep up across 20–30 questions. Pausing + clearing src +
-      // calling load() tells the browser to free the media resource.
-      try {
-        a.pause();
-        a.removeAttribute("src");
-        a.load();
-      } catch { /* element may already be detached */ }
+      disarm();
+      // Just pause — DON'T call load()/removeAttribute("src") here.
+      // Doing so triggers an AbortError on the next question's play()
+      // call, which silently kills audio mid-quiz. The browser frees
+      // the previous buffer automatically when we set a new src on the
+      // next render.
+      try { a.pause(); } catch { /* element may already be detached */ }
     };
   }, [currentIdx, phase, current]);
 
-  // Final cleanup on full unmount (e.g., leaving the /play route) so we
-  // never leave a dangling audio element holding a buffer.
+  // Final cleanup on full unmount (leaving the /play route) — only here
+  // do we fully release the audio resource.
   useEffect(() => {
     return () => {
       const a = audioRef.current;
