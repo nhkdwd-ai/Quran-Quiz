@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2 } from "lucide-react";
-import { getSurahs, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, type Surah } from "@/lib/quran-api";
+import { getSurahs, getAyahText, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, type Surah } from "@/lib/quran-api";
 
 type Question = {
   arabicText: string;
@@ -13,8 +13,6 @@ type Question = {
 };
 
 const TOTAL_QUESTIONS = 10;
-const MIN_REVEAL_MS = 900;     // minimum feedback time after answering
-const MAX_REVEAL_MS = 6000;    // hard cap so long ayahs don't stall the quiz
 
 /** Build an everyayah.com CDN url so fallback audio works even if the main API is down */
 function fallbackAudioUrl(surah: number, ayah: number): string {
@@ -69,13 +67,17 @@ async function buildQuestionsFromApi(): Promise<Question[]> {
     picked.map(async (s) => {
       const ayahNum = getRandomInt(1, Math.min(s.numberOfAyahs, 7)); // early ayahs tend to be shorter & more recognizable
       try {
-        const ayah = await getRandomAyahAudio(s.number, ayahNum, "ar.alafasy");
+        // Fetch uthmani text + alafasy audio in parallel so the displayed Arabic matches the recitation.
+        const [textAyah, audioAyah] = await Promise.all([
+          getAyahText(s.number, ayahNum),
+          getRandomAyahAudio(s.number, ayahNum, "ar.alafasy"),
+        ]);
         return {
-          arabicText: ayah.text,
+          arabicText: textAyah.text,
           correctSurahName: s.englishName,
           correctSurahNumber: s.number,
           choices: buildChoices(s.englishName, allNames),
-          audioUrl: proxiedAudioUrl(ayah.audio),
+          audioUrl: proxiedAudioUrl(audioAyah.audio),
         } as Question;
       } catch {
         return null;
@@ -103,13 +105,9 @@ export default function Play() {
   const [score, setScore] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [usedFallback, setUsedFallback] = useState(false);
-  const [audioEnded, setAudioEnded] = useState(false);
   const [audioPlaying, setAudioPlaying] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const answerAtRef = useRef<number>(0);
-  const minRevealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const maxRevealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -128,20 +126,11 @@ export default function Play() {
     return () => { cancelled = true; };
   }, []);
 
-  // Cleanup timers on unmount
-  useEffect(() => {
-    return () => {
-      if (minRevealTimerRef.current) clearTimeout(minRevealTimerRef.current);
-      if (maxRevealTimerRef.current) clearTimeout(maxRevealTimerRef.current);
-    };
-  }, []);
-
   const current = questions[currentIdx];
 
   // Auto-play audio whenever the current question changes
   useEffect(() => {
     if (phase !== "playing" || !current) return;
-    setAudioEnded(false);
     const a = audioRef.current;
     if (!a) return;
     a.src = current.audioUrl;
@@ -151,11 +140,6 @@ export default function Play() {
   }, [currentIdx, phase, current]);
 
   const advance = () => {
-    if (minRevealTimerRef.current) clearTimeout(minRevealTimerRef.current);
-    if (maxRevealTimerRef.current) clearTimeout(maxRevealTimerRef.current);
-    minRevealTimerRef.current = null;
-    maxRevealTimerRef.current = null;
-
     if (audioRef.current) {
       audioRef.current.pause();
     }
@@ -171,29 +155,13 @@ export default function Play() {
   const handleChoice = (choice: string) => {
     if (selected) return; // lock after first click
     setSelected(choice);
-    answerAtRef.current = Date.now();
     const isCorrect = choice === current.correctSurahName;
     if (isCorrect) setScore(s => s + 1);
-
-    // Hard cap — always move on by MAX_REVEAL_MS after the click
-    maxRevealTimerRef.current = setTimeout(() => advance(), MAX_REVEAL_MS);
-
-    // If audio already finished before they answered, advance after min reveal
-    if (audioEnded) {
-      minRevealTimerRef.current = setTimeout(() => advance(), MIN_REVEAL_MS);
-    }
-    // Otherwise: the audio onEnded handler will trigger advance() respecting min reveal
+    // Audio keeps playing; user clicks "Next" when ready.
   };
 
-  // When audio ends, if user already answered → advance after min reveal time has passed
   const handleAudioEnded = () => {
     setAudioPlaying(false);
-    setAudioEnded(true);
-    if (selected) {
-      const elapsed = Date.now() - answerAtRef.current;
-      const wait = Math.max(0, MIN_REVEAL_MS - elapsed);
-      minRevealTimerRef.current = setTimeout(() => advance(), wait);
-    }
   };
 
   const handleRestart = () => {
@@ -201,7 +169,6 @@ export default function Play() {
     setScore(0);
     setCurrentIdx(0);
     setSelected(null);
-    setAudioEnded(false);
     buildQuestionsFromApi()
       .then(qs => { setQuestions(qs); setPhase("playing"); })
       .catch(() => {
@@ -374,6 +341,19 @@ export default function Play() {
                 );
               })}
             </div>
+
+            {/* Next button — appears after answer; audio keeps playing until user clicks */}
+            {selected && (
+              <motion.button
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                onClick={advance}
+                className="mt-5 w-full sm:w-auto sm:self-end px-6 py-3.5 rounded-xl bg-primary text-primary-foreground font-semibold flex items-center justify-center gap-2 hover:bg-primary/90 active:scale-[0.98] transition-all"
+              >
+                {currentIdx + 1 >= questions.length ? "See Results" : "Next Question"}
+                <ChevronRight className="w-5 h-5" />
+              </motion.button>
+            )}
           </motion.div>
         </AnimatePresence>
 
