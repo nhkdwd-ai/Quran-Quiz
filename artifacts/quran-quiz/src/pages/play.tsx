@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2, Trophy } from "lucide-react";
-import { getSurahs, getAyahText, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, type Surah } from "@/lib/quran-api";
+import { getSurahs, getAyahText, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, pickRandomReciter, type Surah } from "@/lib/quran-api";
 
 type Difficulty = "easy" | "normal" | "hard";
 
@@ -12,6 +12,7 @@ type Question = {
   correctSurahNumber: number;
   choices: string[]; // 4 surah names, shuffled, one matches correctSurahName
   audioUrl: string;
+  reciterName: string;
 };
 
 const TOTAL_QUESTIONS = 10;
@@ -93,11 +94,12 @@ async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]
   const results = await Promise.all(
     picked.map(async (s) => {
       const ayahNum = pickAyahNumber(s.numberOfAyahs, difficulty);
+      const reciter = pickRandomReciter();
       try {
-        // Fetch uthmani text + alafasy audio in parallel so the displayed Arabic matches the recitation.
+        // Fetch uthmani text + this reciter's audio in parallel so the displayed Arabic matches the recitation.
         const [textAyah, audioAyah] = await Promise.all([
           getAyahText(s.number, ayahNum),
-          getRandomAyahAudio(s.number, ayahNum, "ar.alafasy"),
+          getRandomAyahAudio(s.number, ayahNum, reciter.id),
         ]);
         return {
           arabicText: textAyah.text,
@@ -105,6 +107,7 @@ async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]
           correctSurahNumber: s.number,
           choices: buildChoices(s.englishName, allNames),
           audioUrl: proxiedAudioUrl(audioAyah.audio),
+          reciterName: reciter.name,
         } as Question;
       } catch {
         return null;
@@ -416,6 +419,11 @@ export default function Play() {
               >
                 {current.arabicText}
               </p>
+              {current.reciterName && (
+                <p className="text-xs text-muted-foreground text-center mt-4">
+                  Recited by <span className="text-foreground font-medium">{current.reciterName}</span>
+                </p>
+              )}
             </div>
 
             {/* Choices */}

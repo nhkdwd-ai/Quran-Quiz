@@ -26,31 +26,42 @@ export interface AyahResponse {
   edition: Edition;
 }
 
-// Expanded list of reciters — verified IDs from alquran.cloud API
+// Expanded list of reciters — verified IDs from alquran.cloud ayah-level audio API
 export const RECITERS = [
   { id: "ar.alafasy",            name: "Mishary Rashid Alafasy" },
   { id: "ar.abdurrahmaansudais", name: "Abdur-Rahman as-Sudais" },
   { id: "ar.husary",             name: "Mahmoud Khalil Al-Husary" },
+  { id: "ar.husarymujawwad",     name: "Al-Husary (Mujawwad)" },
   { id: "ar.minshawi",           name: "Mohamed Siddiq al-Minshawi" },
   { id: "ar.mahermuaiqly",       name: "Maher Al Mueaqly" },
   { id: "ar.hanirifai",          name: "Hani Ar-Rifai" },
   { id: "ar.abdulbasitmurattal", name: "Abdul Basit Abdul Samad" },
+  { id: "ar.abdulsamad",         name: "Abdul Samad" },
   { id: "ar.saoodshuraym",       name: "Saud Al-Shuraim" },
   { id: "ar.muhammadayyoub",     name: "Muhammad Ayyoub" },
   { id: "ar.hudhaify",           name: "Ali Al-Hudhaifi" },
   { id: "ar.muhammadjibreel",    name: "Muhammad Jibreel" },
   { id: "ar.shaatree",           name: "Abu Bakr Ash-Shaatree" },
   { id: "ar.abdullahbasfar",     name: "Abdullah Basfar" },
+  { id: "ar.ahmedajamy",         name: "Ahmed ibn Ali al-Ajamy" },
+  { id: "ar.ibrahimakhbar",      name: "Ibrahim Al-Akhdar" },
+  { id: "ar.aymanswoaid",        name: "Ayman Sowaid" },
 ];
 
 // Groups of reciters that sound similar — used for harder "both" mode options
 export const SIMILAR_RECITER_GROUPS = [
   ["ar.alafasy", "ar.mahermuaiqly", "ar.abdullahbasfar"],
   ["ar.abdurrahmaansudais", "ar.saoodshuraym", "ar.hudhaify"],
-  ["ar.husary", "ar.minshawi", "ar.abdulbasitmurattal"],
+  ["ar.husary", "ar.husarymujawwad", "ar.minshawi", "ar.abdulbasitmurattal", "ar.abdulsamad"],
   ["ar.muhammadayyoub", "ar.muhammadjibreel", "ar.shaatree"],
+  ["ar.ahmedajamy", "ar.ibrahimakhbar", "ar.aymanswoaid"],
   ["ar.hanirifai"],
 ];
+
+/** Pick a random reciter from the full list. */
+export function pickRandomReciter(): { id: string; name: string } {
+  return RECITERS[Math.floor(Math.random() * RECITERS.length)];
+}
 
 // Maps each surah number (1-114) to its primary Juz
 export const SURAH_TO_JUZ: Record<number, number> = {
