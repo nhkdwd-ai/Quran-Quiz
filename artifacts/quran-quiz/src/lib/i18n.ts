@@ -66,6 +66,7 @@ const en: Dict = {
   nextQuestion: "Next Question",
   seeResults: "See Results",
   offlineMode: "Offline mode — using sample questions",
+  listeningToFullAyah: "Listening to full Ayah…",
 
   // End screen
   perfectMsg: "Perfect! MashAllah!",
@@ -121,6 +122,7 @@ const ur: Dict = {
   nextQuestion: "اگلا سوال",
   seeResults: "نتیجہ دیکھیں",
   offlineMode: "آف لائن موڈ — نمونہ سوالات",
+  listeningToFullAyah: "پوری آیت سنی جا رہی ہے…",
 
   perfectMsg: "شاندار! ماشاءاللہ",
   greatMsg: "بہت خوب!",
@@ -174,6 +176,7 @@ const ar: Dict = {
   nextQuestion: "السؤال التالي",
   seeResults: "عرض النتائج",
   offlineMode: "وضع عدم الاتصال — أسئلة تجريبية",
+  listeningToFullAyah: "الاستماع إلى الآية كاملة…",
 
   perfectMsg: "ممتاز! ما شاء الله",
   greatMsg: "أحسنت!",

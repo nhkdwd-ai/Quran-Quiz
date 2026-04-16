@@ -212,9 +212,12 @@ export default function Play() {
   }, [currentIdx, phase, current]);
 
   const advance = () => {
+    // Stop any lingering audio immediately so it can't overlap with the next question.
     if (audioRef.current) {
       audioRef.current.pause();
+      audioRef.current.currentTime = 0;
     }
+    setAudioPlaying(false);
 
     if (currentIdx + 1 >= questions.length) {
       setPhase("done");
@@ -234,6 +237,11 @@ export default function Play() {
 
   const handleAudioEnded = () => {
     setAudioPlaying(false);
+    // If the player has already answered, auto-advance to the next question
+    // after a 1-second pause so they can register the result.
+    if (selected) {
+      window.setTimeout(() => { advance(); }, 1000);
+    }
   };
 
   const handleRestart = () => {
@@ -417,7 +425,8 @@ export default function Play() {
               <p
                 dir="rtl"
                 lang="ar"
-                className="text-3xl sm:text-4xl leading-[2.2] text-foreground text-center font-arabic"
+                style={{ fontSize: "3rem" }}
+                className="leading-[1.9] text-foreground text-center font-arabic"
               >
                 {current.arabicText}
               </p>
@@ -463,17 +472,28 @@ export default function Play() {
               })}
             </div>
 
-            {/* Next button — appears after answer; audio keeps playing until user clicks */}
+            {/* Next button + listening status — appear after answer */}
             {selected && (
-              <motion.button
+              <motion.div
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                onClick={advance}
-                className="mt-5 w-full sm:w-auto sm:self-end px-6 py-3.5 rounded-xl bg-primary text-primary-foreground font-semibold flex items-center justify-center gap-2 hover:bg-primary/90 active:scale-[0.98] transition-all"
+                className="mt-5 flex flex-col sm:flex-row sm:items-center sm:justify-end gap-3"
               >
-                {currentIdx + 1 >= questions.length ? t("seeResults") : t("nextQuestion")}
-                <ChevronRight className="w-5 h-5 rtl:rotate-180" />
-              </motion.button>
+                {audioPlaying && (
+                  <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                    <Volume2 className="w-4 h-4 text-primary animate-pulse" />
+                    {t("listeningToFullAyah")}
+                  </span>
+                )}
+                <button
+                  onClick={advance}
+                  style={{ backgroundColor: "#2CA01C" }}
+                  className="w-full sm:w-auto px-7 py-3.5 rounded-xl text-white font-bold text-base shadow-lg shadow-[#2CA01C]/25 flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all"
+                >
+                  {currentIdx + 1 >= questions.length ? t("seeResults") : t("nextQuestion")}
+                  <ChevronRight className="w-5 h-5 rtl:rotate-180" />
+                </button>
+              </motion.div>
             )}
           </motion.div>
         </AnimatePresence>
