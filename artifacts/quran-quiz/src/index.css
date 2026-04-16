@@ -64,41 +64,41 @@
   --elevate-1: rgba(0,0,0, .03);
   --elevate-2: rgba(0,0,0, .08);
 
-  /* Ivory / Warm Cream */
-  --background: 40 50% 98%;
-  --foreground: 160 100% 15%;
+  /* Clean off-white (quran.com style) */
+  --background: 40 25% 99%;
+  --foreground: 220 10% 20%;
 
   --card: 0 0% 100%;
-  --card-foreground: 160 100% 15%;
-  --card-border: 40 20% 90%;
+  --card-foreground: 220 10% 20%;
+  --card-border: 220 10% 90%;
 
   --popover: 0 0% 100%;
-  --popover-foreground: 160 100% 15%;
-  --popover-border: 40 20% 90%;
+  --popover-foreground: 220 10% 20%;
+  --popover-border: 220 10% 90%;
 
-  /* Deep Emerald Green */
-  --primary: 155 60% 30%;
+  /* Quran Green #2CA01C */
+  --primary: 113 70% 37%;
   --primary-foreground: 0 0% 100%;
 
   /* Warm Gold */
   --secondary: 45 80% 50%;
-  --secondary-foreground: 160 100% 15%;
+  --secondary-foreground: 220 10% 20%;
 
-  --muted: 40 30% 92%;
-  --muted-foreground: 160 20% 40%;
+  --muted: 220 14% 96%;
+  --muted-foreground: 220 9% 45%;
 
   --accent: 45 80% 50%;
-  --accent-foreground: 160 100% 15%;
+  --accent-foreground: 220 10% 20%;
 
   --destructive: 0 84% 60%;
   --destructive-foreground: 0 0% 100%;
 
-  --success: 142 71% 45%;
+  --success: 113 70% 37%;
   --success-foreground: 0 0% 100%;
 
-  --border: 40 20% 85%;
-  --input: 40 20% 85%;
-  --ring: 155 60% 30%;
+  --border: 220 13% 91%;
+  --input: 220 13% 91%;
+  --ring: 113 70% 37%;
 
   --sidebar: 40 50% 96%;
   --sidebar-foreground: 160 100% 15%;
