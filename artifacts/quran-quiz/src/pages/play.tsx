@@ -143,6 +143,7 @@ export default function Play() {
   const [selected, setSelected] = useState<string | null>(null);
   const [usedFallback, setUsedFallback] = useState(false);
   const [audioPlaying, setAudioPlaying] = useState(false);
+  const [audioLoading, setAudioLoading] = useState(false);
 
   // End-of-quiz state
   const [playerName, setPlayerName] = useState("");
@@ -200,6 +201,7 @@ export default function Play() {
     if (!a) return;
     a.src = current.audioUrl;
     a.currentTime = 0;
+    setAudioLoading(true);
     // browsers may block autoplay until first user gesture; first gesture is "Start Quiz" on home
     a.play().catch(() => { /* silently ignore — user will see it's not playing */ });
   }, [currentIdx, phase, current]);
@@ -391,7 +393,7 @@ export default function Play() {
             <div className="bg-card border border-border rounded-2xl px-5 py-8 sm:py-10 mb-6 sm:mb-8">
               <div className="flex items-center justify-center gap-2 mb-5">
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Which surah is this ayah from?
+                  {audioLoading ? "Loading ayah…" : "Which surah is this ayah from?"}
                 </p>
                 <button
                   onClick={toggleAudio}
@@ -402,7 +404,9 @@ export default function Play() {
                       : "bg-muted text-muted-foreground hover:bg-muted/80"
                   }`}
                 >
-                  <Volume2 className={`w-3.5 h-3.5 ${audioPlaying ? "animate-pulse" : ""}`} />
+                  {audioLoading
+                    ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    : <Volume2 className={`w-3.5 h-3.5 ${audioPlaying ? "animate-pulse" : ""}`} />}
                 </button>
               </div>
               <p
@@ -468,10 +472,12 @@ export default function Play() {
         <audio
           ref={audioRef}
           preload="auto"
-          onPlay={() => setAudioPlaying(true)}
+          onPlay={() => { setAudioPlaying(true); setAudioLoading(false); }}
           onPause={() => setAudioPlaying(false)}
           onEnded={handleAudioEnded}
-          onError={() => { setAudioPlaying(false); setAudioEnded(true); }}
+          onWaiting={() => setAudioLoading(true)}
+          onCanPlay={() => setAudioLoading(false)}
+          onError={() => { setAudioPlaying(false); setAudioLoading(false); }}
         />
       </div>
     </div>
