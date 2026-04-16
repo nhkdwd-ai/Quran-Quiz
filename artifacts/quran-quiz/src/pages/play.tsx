@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2 } from "lucide-react";
+import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2, Trophy } from "lucide-react";
 import { getSurahs, getAyahText, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, type Surah } from "@/lib/quran-api";
+
+type Difficulty = "easy" | "normal" | "hard";
 
 type Question = {
   arabicText: string;
@@ -13,6 +15,16 @@ type Question = {
 };
 
 const TOTAL_QUESTIONS = 10;
+
+/** Filter which surahs can be selected based on difficulty.
+ *  - easy: Juz 30 (surahs 78–114, short and most familiar)
+ *  - normal: Juz 27–30 + popular longer surahs (surahs 50–114 + a few classics)
+ *  - hard: all 114 surahs */
+function poolForDifficulty(surahs: Surah[], difficulty: Difficulty): Surah[] {
+  if (difficulty === "easy") return surahs.filter(s => s.number >= 78);
+  if (difficulty === "normal") return surahs.filter(s => s.number >= 50);
+  return surahs;
+}
 
 /** Build an everyayah.com CDN url so fallback audio works even if the main API is down */
 function fallbackAudioUrl(surah: number, ayah: number): string {
@@ -49,18 +61,20 @@ function buildChoices(correctName: string, distractorPool: string[]): string[] {
   return all.sort(() => Math.random() - 0.5);
 }
 
-async function buildQuestionsFromApi(): Promise<Question[]> {
+async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]> {
   const surahs = await getSurahs();
+  const pool = poolForDifficulty(surahs, difficulty);
+  // Distractors always come from the full surah list so choices aren't obviously biased.
   const allNames = surahs.map(s => s.englishName);
 
-  // Pick TOTAL_QUESTIONS random distinct surahs
+  // Pick TOTAL_QUESTIONS random distinct surahs from the pool
   const picked: Surah[] = [];
   const usedIdx = new Set<number>();
-  while (picked.length < TOTAL_QUESTIONS && usedIdx.size < surahs.length) {
-    const i = getRandomInt(0, surahs.length - 1);
+  while (picked.length < TOTAL_QUESTIONS && usedIdx.size < pool.length) {
+    const i = getRandomInt(0, pool.length - 1);
     if (usedIdx.has(i)) continue;
     usedIdx.add(i);
-    picked.push(surahs[i]);
+    picked.push(pool[i]);
   }
 
   const results = await Promise.all(
@@ -97,8 +111,18 @@ function buildFallbackQuestions(): Question[] {
   })).sort(() => Math.random() - 0.5);
 }
 
+function parseDifficulty(search: string): Difficulty {
+  const params = new URLSearchParams(search);
+  const v = params.get("difficulty");
+  if (v === "easy" || v === "normal" || v === "hard") return v;
+  return "normal";
+}
+
 export default function Play() {
   const [, setLocation] = useLocation();
+  const search = useSearch();
+  const difficulty = parseDifficulty(search);
+
   const [phase, setPhase] = useState<"loading" | "playing" | "done" | "error">("loading");
   const [questions, setQuestions] = useState<Question[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
@@ -107,11 +131,15 @@ export default function Play() {
   const [usedFallback, setUsedFallback] = useState(false);
   const [audioPlaying, setAudioPlaying] = useState(false);
 
+  // End-of-quiz state
+  const [playerName, setPlayerName] = useState("");
+  const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    buildQuestionsFromApi()
+    buildQuestionsFromApi(difficulty)
       .then(qs => {
         if (cancelled) return;
         setQuestions(qs);
@@ -124,7 +152,31 @@ export default function Play() {
         setPhase("playing");
       });
     return () => { cancelled = true; };
-  }, []);
+  }, [difficulty]);
+
+  const submitScore = async () => {
+    const name = playerName.trim().slice(0, 20);
+    if (!name) return;
+    setSaveStatus("saving");
+    try {
+      const res = await fetch("/api/scores", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerName: name,
+          score,
+          correctAnswers: score,
+          totalQuestions: questions.length,
+          gameMode: "surah",
+          difficulty,
+        }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      setSaveStatus("saved");
+    } catch {
+      setSaveStatus("error");
+    }
+  };
 
   const current = questions[currentIdx];
 
@@ -213,22 +265,64 @@ export default function Play() {
         >
           <div className="text-6xl mb-4">{emoji}</div>
           <h1 className="text-3xl sm:text-4xl font-bold text-foreground mb-2">{msg}</h1>
-          <p className="text-lg text-muted-foreground mb-8">
+          <p className="text-lg text-muted-foreground mb-2">
             You scored <span className="text-primary font-bold text-2xl">{score}</span>
             <span className="text-muted-foreground"> / {questions.length}</span>
           </p>
+          <p className="text-xs uppercase tracking-wider text-muted-foreground mb-7">
+            Difficulty: {difficulty}
+          </p>
+
+          {/* Save-to-leaderboard block */}
+          {saveStatus !== "saved" ? (
+            <form
+              onSubmit={(e) => { e.preventDefault(); submitScore(); }}
+              className="flex flex-col gap-2.5 mb-4"
+            >
+              <input
+                type="text"
+                value={playerName}
+                onChange={(e) => setPlayerName(e.target.value)}
+                maxLength={20}
+                placeholder="Your name"
+                className="w-full px-4 py-3 rounded-xl border border-border bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
+              />
+              <button
+                type="submit"
+                disabled={!playerName.trim() || saveStatus === "saving"}
+                className="w-full inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full bg-primary text-primary-foreground font-semibold text-base shadow-lg shadow-primary/20 hover:bg-primary/90 active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Trophy className="w-4 h-4" />
+                {saveStatus === "saving" ? "Saving…" : "Save to Leaderboard"}
+              </button>
+              {saveStatus === "error" && (
+                <p className="text-xs text-red-600">Couldn't save — try again.</p>
+              )}
+            </form>
+          ) : (
+            <div className="mb-4 p-3 rounded-xl bg-primary/10 text-primary text-sm font-medium">
+              ✓ Saved to leaderboard
+            </div>
+          )}
 
           <div className="flex flex-col gap-3">
             <button
+              onClick={() => setLocation("/leaderboard")}
+              className="w-full inline-flex items-center justify-center gap-2 px-8 py-3 rounded-full border border-border text-foreground font-medium text-base hover:bg-muted/50 active:scale-[0.98] transition-all"
+            >
+              <Trophy className="w-4 h-4" />
+              View Leaderboard
+            </button>
+            <button
               onClick={handleRestart}
-              className="w-full inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full bg-primary text-primary-foreground font-semibold text-base shadow-lg shadow-primary/20 hover:bg-primary/90 active:scale-[0.98] transition-all"
+              className="w-full inline-flex items-center justify-center gap-2 px-8 py-3 rounded-full border border-border text-foreground font-medium text-base hover:bg-muted/50 active:scale-[0.98] transition-all"
             >
               <RotateCw className="w-4 h-4" />
               Play Again
             </button>
             <button
               onClick={() => setLocation("/")}
-              className="w-full inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-full border border-border text-foreground font-medium text-base hover:bg-muted/50 active:scale-[0.98] transition-all"
+              className="w-full inline-flex items-center justify-center gap-2 px-8 py-3 rounded-full text-muted-foreground font-medium text-sm hover:text-foreground active:scale-[0.98] transition-all"
             >
               <HomeIcon className="w-4 h-4" />
               Home

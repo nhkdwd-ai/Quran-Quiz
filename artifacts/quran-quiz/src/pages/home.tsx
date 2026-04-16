@@ -1,44 +1,78 @@
 import { useLocation } from "wouter";
 import { motion } from "framer-motion";
+import { Trophy, Zap, Star, Flame } from "lucide-react";
+
+type Level = {
+  id: "easy" | "normal" | "hard";
+  label: string;
+  hint: string;
+  icon: typeof Zap;
+};
+
+const LEVELS: Level[] = [
+  { id: "easy", label: "Easy", hint: "Short Juz 30 surahs", icon: Zap },
+  { id: "normal", label: "Normal", hint: "Popular well-known surahs", icon: Star },
+  { id: "hard", label: "Hard", hint: "Any surah in the Quran", icon: Flame },
+];
 
 export default function Home() {
   const [, setLocation] = useLocation();
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center px-6 py-12">
+    <div className="flex-1 flex flex-col items-center justify-center px-6 py-10">
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
         className="w-full max-w-md text-center"
       >
-        {/* Arabic mark */}
         <div
-          className="text-5xl sm:text-6xl text-primary mb-6 font-arabic leading-none"
+          className="text-5xl sm:text-6xl text-primary mb-5 font-arabic leading-none"
           dir="rtl"
           aria-hidden
         >
           ﷽
         </div>
 
-        <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-foreground mb-4">
+        <h1 className="text-4xl sm:text-5xl font-bold tracking-tight text-foreground mb-3">
           Quran<span className="text-primary">Quiz</span>
         </h1>
 
-        <p className="text-base sm:text-lg text-muted-foreground leading-relaxed mb-10">
-          Test your knowledge of the Quran.{" "}
-          <br className="hidden sm:inline" />
+        <p className="text-base text-muted-foreground leading-relaxed mb-8">
           Read an ayah, pick the correct surah.
         </p>
 
+        <p className="text-xs uppercase tracking-wider text-muted-foreground mb-3">
+          Choose difficulty
+        </p>
+
+        <div className="flex flex-col gap-2.5 mb-6">
+          {LEVELS.map(({ id, label, hint, icon: Icon }) => (
+            <button
+              key={id}
+              onClick={() => setLocation(`/play?difficulty=${id}`)}
+              className="w-full flex items-center gap-4 px-5 py-4 rounded-xl border-2 border-border bg-card hover:border-primary hover:bg-primary/5 active:scale-[0.98] transition-all text-left"
+            >
+              <span className="flex items-center justify-center w-10 h-10 rounded-full bg-primary/10 text-primary shrink-0">
+                <Icon className="w-5 h-5" />
+              </span>
+              <span className="flex flex-col flex-1 min-w-0">
+                <span className="font-semibold text-foreground">{label}</span>
+                <span className="text-xs text-muted-foreground">{hint}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+
         <button
-          onClick={() => setLocation("/play")}
-          className="w-full sm:w-auto inline-flex items-center justify-center px-10 py-4 rounded-full bg-primary text-primary-foreground font-semibold text-lg shadow-lg shadow-primary/20 hover:bg-primary/90 active:scale-[0.98] transition-all"
+          onClick={() => setLocation("/leaderboard")}
+          className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-primary transition-colors"
         >
-          Start Quiz
+          <Trophy className="w-4 h-4" />
+          View Leaderboard
         </button>
 
-        <p className="text-xs text-muted-foreground mt-6">10 questions · 1 minute</p>
+        <p className="text-xs text-muted-foreground mt-6">10 questions · about a minute</p>
       </motion.div>
     </div>
   );
