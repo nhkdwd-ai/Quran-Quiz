@@ -26,16 +26,56 @@ type Question = {
 
 const TOTAL_QUESTIONS = 10;
 
+/** Curated list of surahs commonly recognized by anyone with basic Quran
+ *  familiarity (Friday surahs, daily-recitation surahs, well-known stories,
+ *  etc.). All are LONGER surahs (none from Juz 30) so Normal mode is harder
+ *  than Easy — but every entry is a "household name" so it's not as brutal
+ *  as quizzing on obscure middle-juz surahs. */
+const NORMAL_FAMOUS_SURAHS = new Set<number>([
+  1,   // Al-Fatiha
+  2,   // Al-Baqarah
+  3,   // Ali 'Imran
+  12,  // Yusuf
+  17,  // Al-Isra
+  18,  // Al-Kahf (Friday)
+  19,  // Maryam
+  20,  // Ta-Ha
+  24,  // An-Nur
+  25,  // Al-Furqan
+  32,  // As-Sajdah
+  36,  // Yasin (heart of the Quran)
+  44,  // Ad-Dukhan
+  48,  // Al-Fath
+  49,  // Al-Hujurat
+  50,  // Qaf
+  53,  // An-Najm
+  54,  // Al-Qamar
+  55,  // Ar-Rahman
+  56,  // Al-Waqi'ah
+  57,  // Al-Hadid
+  59,  // Al-Hashr
+  61,  // As-Saff
+  62,  // Al-Jumu'ah
+  63,  // Al-Munafiqun
+  65,  // At-Talaq
+  66,  // At-Tahrim
+]);
+
 /** Filter which surahs can be selected based on difficulty.
- *  - easy: last 2 juz (Juz 29–30)
- *  - normal: middle juz (Juz 11–28)
+ *  - easy:   last 2 juz (Juz 29–30) — short, common surahs
+ *  - normal: curated famous surahs from juz 1–28 (Yasin, Al-Mulk, Yusuf, etc.)
  *  - hard (Hafiz Mode): first 10 juz (long, heavy surahs) */
 function poolForDifficulty(surahs: Surah[], difficulty: Difficulty): Surah[] {
   return surahs.filter(s => {
+    if (difficulty === "easy") {
+      const juz = SURAH_TO_JUZ[s.number] ?? 30;
+      return juz >= 29; // last 2 juz
+    }
+    if (difficulty === "normal") {
+      return NORMAL_FAMOUS_SURAHS.has(s.number);
+    }
     const juz = SURAH_TO_JUZ[s.number] ?? 30;
-    if (difficulty === "easy")   return juz >= 29;             // last 2 juz
-    if (difficulty === "normal") return juz >= 11 && juz <= 28; // middle
-    return juz <= 10;                                          // first 10 juz
+    return juz <= 10; // first 10 juz
   });
 }
 
