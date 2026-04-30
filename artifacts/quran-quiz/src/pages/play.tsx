@@ -272,8 +272,10 @@ export default function Play() {
 
   /** Copy a shareable message to the clipboard. */
   const handleShare = async () => {
-    // Always point friends at the live deploy, not localhost or preview URLs.
-    const url = "https://quran-quiz--nhkdwd.replit.app/";
+    // Use whatever URL the app is currently served from, so the share link
+    // automatically tracks the live domain (including future custom domains
+    // or renamed deployments) instead of being hard-coded to one URL.
+    const url = typeof window !== "undefined" ? window.location.origin + "/" : "/";
     const msg = `I just scored ${score} on QuranQuiz! 📖 Can you beat my streak? Try it here: ${url}`;
     try {
       await navigator.clipboard.writeText(msg);
