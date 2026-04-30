@@ -370,6 +370,26 @@ export default function Play() {
     };
   }, []);
 
+  // Prefetch the NEXT question's audio while the user is on the current one,
+  // so by the time they tap "Next" the file is already in browser cache.
+  // Uses an off-DOM Audio() with preload="auto" — the browser starts the GET
+  // immediately and stores the response in the HTTP cache.
+  useEffect(() => {
+    if (phase !== "playing") return;
+    const next = questions[currentIdx + 1];
+    if (!next?.audioUrl) return;
+    const pre = new Audio();
+    pre.preload = "auto";
+    pre.src = next.audioUrl;
+    return () => {
+      try {
+        pre.pause();
+        pre.removeAttribute("src");
+        pre.load();
+      } catch { /* no-op */ }
+    };
+  }, [currentIdx, phase, questions]);
+
   const advance = () => {
     // Stop any lingering audio immediately so it can't overlap with the next question.
     if (audioRef.current) {
