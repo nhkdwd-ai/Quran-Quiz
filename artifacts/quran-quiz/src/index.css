@@ -64,51 +64,52 @@
   --elevate-1: rgba(0,0,0, .03);
   --elevate-2: rgba(0,0,0, .08);
 
-  /* Clean off-white (quran.com style) */
-  --background: 40 25% 99%;
-  --foreground: 220 10% 20%;
+  /* Warm cream background #F5F0E8 */
+  --background: 36 33% 93%;
+  --foreground: 220 10% 18%;
 
   --card: 0 0% 100%;
-  --card-foreground: 220 10% 20%;
-  --card-border: 220 10% 90%;
+  --card-foreground: 220 10% 18%;
+  --card-border: 40 33% 86%;
 
   --popover: 0 0% 100%;
-  --popover-foreground: 220 10% 20%;
-  --popover-border: 220 10% 90%;
+  --popover-foreground: 220 10% 18%;
+  --popover-border: 40 33% 86%;
 
-  /* Quran.com Teal-Blue #00ACC1 */
-  --primary: 187 100% 38%;
+  /* Deep green primary #1A5C38 */
+  --primary: 146 56% 23%;
   --primary-foreground: 0 0% 100%;
 
-  /* Warm Gold accent (kept for highlights / score badges) */
-  --secondary: 45 80% 50%;
-  --secondary-foreground: 220 10% 20%;
+  /* Gold accent #C9A84C — used for score, icons, highlights */
+  --secondary: 45 53% 54%;
+  --secondary-foreground: 220 10% 18%;
 
-  --muted: 210 20% 96%;
-  --muted-foreground: 210 9% 45%;
+  --muted: 36 25% 90%;
+  --muted-foreground: 220 6% 38%;
 
-  --accent: 45 80% 50%;
-  --accent-foreground: 220 10% 20%;
+  --accent: 45 53% 54%;
+  --accent-foreground: 220 10% 18%;
 
-  --destructive: 0 84% 60%;
+  --destructive: 0 70% 48%;
   --destructive-foreground: 0 0% 100%;
 
-  /* Success stays a clean green so right-answer feedback still reads as "correct" */
-  --success: 142 71% 38%;
+  /* Success uses the same deep green so correct feedback matches the brand */
+  --success: 146 56% 23%;
   --success-foreground: 0 0% 100%;
 
-  --border: 210 16% 90%;
-  --input: 210 16% 90%;
-  --ring: 187 100% 38%;
+  /* Cream divider/border #E8E0D0 */
+  --border: 40 33% 86%;
+  --input: 40 33% 86%;
+  --ring: 146 56% 23%;
 
-  --sidebar: 200 30% 97%;
-  --sidebar-foreground: 200 50% 15%;
-  --sidebar-border: 200 16% 88%;
-  --sidebar-primary: 187 90% 32%;
+  --sidebar: 36 33% 96%;
+  --sidebar-foreground: 146 30% 15%;
+  --sidebar-border: 40 33% 86%;
+  --sidebar-primary: 146 56% 23%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 45 80% 50%;
-  --sidebar-accent-foreground: 200 50% 15%;
-  --sidebar-ring: 187 90% 32%;
+  --sidebar-accent: 45 53% 54%;
+  --sidebar-accent-foreground: 146 30% 15%;
+  --sidebar-ring: 146 56% 23%;
 
   --app-font-sans: 'Inter', sans-serif;
   --app-font-serif: Georgia, serif;

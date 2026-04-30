@@ -71,6 +71,10 @@ const en: Dict = {
   translationTitle: "Translation",
   loadingTranslation: "Loading translation…",
   translationError: "Couldn't load translation.",
+  surahLabel: "Surah",
+  verseLabel: "Verse",
+  revealedMeccan: "Revealed in Mecca",
+  revealedMedinan: "Revealed in Medina",
 
   // End screen
   newHighScore: "🎉 New High Score!",
@@ -134,6 +138,10 @@ const ur: Dict = {
   translationTitle: "ترجمہ",
   loadingTranslation: "ترجمہ لوڈ ہو رہا ہے…",
   translationError: "ترجمہ لوڈ نہیں ہو سکا۔",
+  surahLabel: "سورہ",
+  verseLabel: "آیت",
+  revealedMeccan: "مکی",
+  revealedMedinan: "مدنی",
 
   newHighScore: "🎉 نیا بہترین اسکور!",
   challengeFriend: "دوست کو چیلنج کریں",
@@ -195,6 +203,10 @@ const ar: Dict = {
   translationTitle: "الترجمة",
   loadingTranslation: "جارٍ تحميل الترجمة…",
   translationError: "تعذّر تحميل الترجمة.",
+  surahLabel: "سورة",
+  verseLabel: "آية",
+  revealedMeccan: "مكية",
+  revealedMedinan: "مدنية",
 
   newHighScore: "🎉 رقم قياسي جديد!",
   challengeFriend: "تحدَّ صديقاً",

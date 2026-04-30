@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2, Trophy, Lightbulb, Share2 } from "lucide-react";
+import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2, Trophy, Lightbulb, Share2, BookOpen, MapPin } from "lucide-react";
 import confetti from "canvas-confetti";
 import { getSurahs, getAyahText, getAyahTranslation, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, pickRandomReciter, getSurahDisplayName, SURAH_TO_JUZ, type Surah } from "@/lib/quran-api";
 import { useT, useLang } from "@/lib/i18n";
@@ -15,7 +15,10 @@ type Question = {
   arabicText: string;
   correctSurahName: string;
   correctSurahNumber: number;
+  correctSurahArabicName: string;
   ayahNumberInSurah: number;
+  totalAyahsInSurah: number;
+  revelationType: string;          // "Meccan" | "Medinan"
   choices: Choice[]; // 4 surah names + numbers, shuffled, one matches correctSurahNumber
   audioUrl: string;
   reciterName: string;
@@ -61,21 +64,24 @@ type FallbackBase = {
   arabicText: string;
   correctSurahName: string;
   correctSurahNumber: number;
+  correctSurahArabicName: string;
   ayahNumberInSurah: number;
+  totalAyahsInSurah: number;
+  revelationType: string;
   audioUrl: string;
   reciterName: string;
 };
 const FALLBACK_QUESTIONS: FallbackBase[] = [
-  { arabicText: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", correctSurahName: "Al-Ikhlas", correctSurahNumber: 112, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(112, 1)), reciterName: "Mishary Rashid Alafasy" },
-  { arabicText: "قُلْ أَعُوذُ بِرَبِّ ٱلْفَلَقِ", correctSurahName: "Al-Falaq", correctSurahNumber: 113, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(113, 1)), reciterName: "Mishary Rashid Alafasy" },
-  { arabicText: "قُلْ أَعُوذُ بِرَبِّ ٱلنَّاسِ", correctSurahName: "An-Nas", correctSurahNumber: 114, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(114, 1)), reciterName: "Mishary Rashid Alafasy" },
-  { arabicText: "تَبَّتْ يَدَآ أَبِى لَهَبٍ وَتَبَّ", correctSurahName: "Al-Masad", correctSurahNumber: 111, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(111, 1)), reciterName: "Mishary Rashid Alafasy" },
-  { arabicText: "إِنَّآ أَعْطَيْنَٰكَ ٱلْكَوْثَرَ", correctSurahName: "Al-Kawthar", correctSurahNumber: 108, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(108, 1)), reciterName: "Mishary Rashid Alafasy" },
-  { arabicText: "إِذَا جَآءَ نَصْرُ ٱللَّهِ وَٱلْفَتْحُ", correctSurahName: "An-Nasr", correctSurahNumber: 110, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(110, 1)), reciterName: "Mishary Rashid Alafasy" },
-  { arabicText: "أَلَمْ تَرَ كَيْفَ فَعَلَ رَبُّكَ بِأَصْحَٰبِ ٱلْفِيلِ", correctSurahName: "Al-Fil", correctSurahNumber: 105, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(105, 1)), reciterName: "Mishary Rashid Alafasy" },
-  { arabicText: "لِإِيلَٰفِ قُرَيْشٍ", correctSurahName: "Quraysh", correctSurahNumber: 106, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(106, 1)), reciterName: "Mishary Rashid Alafasy" },
-  { arabicText: "أَرَءَيْتَ ٱلَّذِى يُكَذِّبُ بِٱلدِّينِ", correctSurahName: "Al-Ma'un", correctSurahNumber: 107, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(107, 1)), reciterName: "Mishary Rashid Alafasy" },
-  { arabicText: "وَيْلٌ لِّكُلِّ هُمَزَةٍ لُّمَزَةٍ", correctSurahName: "Al-Humazah", correctSurahNumber: 104, ayahNumberInSurah: 1, audioUrl: proxiedAudioUrl(fallbackAudioUrl(104, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "قُلْ هُوَ ٱللَّهُ أَحَدٌ", correctSurahName: "Al-Ikhlas", correctSurahNumber: 112, correctSurahArabicName: "الإخلاص", ayahNumberInSurah: 1, totalAyahsInSurah: 4,  revelationType: "Meccan", audioUrl: proxiedAudioUrl(fallbackAudioUrl(112, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "قُلْ أَعُوذُ بِرَبِّ ٱلْفَلَقِ", correctSurahName: "Al-Falaq", correctSurahNumber: 113, correctSurahArabicName: "الفلق",   ayahNumberInSurah: 1, totalAyahsInSurah: 5,  revelationType: "Meccan", audioUrl: proxiedAudioUrl(fallbackAudioUrl(113, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "قُلْ أَعُوذُ بِرَبِّ ٱلنَّاسِ", correctSurahName: "An-Nas",   correctSurahNumber: 114, correctSurahArabicName: "الناس",   ayahNumberInSurah: 1, totalAyahsInSurah: 6,  revelationType: "Meccan", audioUrl: proxiedAudioUrl(fallbackAudioUrl(114, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "تَبَّتْ يَدَآ أَبِى لَهَبٍ وَتَبَّ", correctSurahName: "Al-Masad", correctSurahNumber: 111, correctSurahArabicName: "المسد",   ayahNumberInSurah: 1, totalAyahsInSurah: 5,  revelationType: "Meccan", audioUrl: proxiedAudioUrl(fallbackAudioUrl(111, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "إِنَّآ أَعْطَيْنَٰكَ ٱلْكَوْثَرَ", correctSurahName: "Al-Kawthar", correctSurahNumber: 108, correctSurahArabicName: "الكوثر",  ayahNumberInSurah: 1, totalAyahsInSurah: 3,  revelationType: "Meccan", audioUrl: proxiedAudioUrl(fallbackAudioUrl(108, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "إِذَا جَآءَ نَصْرُ ٱللَّهِ وَٱلْفَتْحُ", correctSurahName: "An-Nasr",   correctSurahNumber: 110, correctSurahArabicName: "النصر",   ayahNumberInSurah: 1, totalAyahsInSurah: 3,  revelationType: "Medinan", audioUrl: proxiedAudioUrl(fallbackAudioUrl(110, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "أَلَمْ تَرَ كَيْفَ فَعَلَ رَبُّكَ بِأَصْحَٰبِ ٱلْفِيلِ", correctSurahName: "Al-Fil",    correctSurahNumber: 105, correctSurahArabicName: "الفيل",   ayahNumberInSurah: 1, totalAyahsInSurah: 5,  revelationType: "Meccan", audioUrl: proxiedAudioUrl(fallbackAudioUrl(105, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "لِإِيلَٰفِ قُرَيْشٍ", correctSurahName: "Quraysh", correctSurahNumber: 106, correctSurahArabicName: "قريش",    ayahNumberInSurah: 1, totalAyahsInSurah: 4,  revelationType: "Meccan", audioUrl: proxiedAudioUrl(fallbackAudioUrl(106, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "أَرَءَيْتَ ٱلَّذِى يُكَذِّبُ بِٱلدِّينِ", correctSurahName: "Al-Ma'un",   correctSurahNumber: 107, correctSurahArabicName: "الماعون", ayahNumberInSurah: 1, totalAyahsInSurah: 7,  revelationType: "Meccan", audioUrl: proxiedAudioUrl(fallbackAudioUrl(107, 1)), reciterName: "Mishary Rashid Alafasy" },
+  { arabicText: "وَيْلٌ لِّكُلِّ هُمَزَةٍ لُّمَزَةٍ", correctSurahName: "Al-Humazah",correctSurahNumber: 104, correctSurahArabicName: "الهمزة",  ayahNumberInSurah: 1, totalAyahsInSurah: 9,  revelationType: "Meccan", audioUrl: proxiedAudioUrl(fallbackAudioUrl(104, 1)), reciterName: "Mishary Rashid Alafasy" },
 ];
 
 const FALLBACK_POOL: Choice[] = [
@@ -140,7 +146,10 @@ async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]
           arabicText: textAyah.text,
           correctSurahName: s.englishName,
           correctSurahNumber: s.number,
+          correctSurahArabicName: s.name,
           ayahNumberInSurah: ayahNum,
+          totalAyahsInSurah: s.numberOfAyahs,
+          revelationType: s.revelationType,
           choices: buildChoices(correct, allChoices),
           audioUrl: proxiedAudioUrl(audioAyah.audio),
           reciterName: reciter.name,
@@ -455,10 +464,19 @@ export default function Play() {
     setHintLoading(false);
   }, [currentIdx]);
 
+  /** Auto-fetch translation as soon as the user picks an answer, so the
+   *  post-answer review card has the verse meaning ready to display. */
+  useEffect(() => {
+    if (!selected) return;
+    if (hintText || hintLoading) return;
+    handleShowHint();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
+
   /** Fire a burst of green + gold confetti for a new high score. */
   const fireHighScoreConfetti = () => {
-    const greens = ["#2CA01C", "#4BBF3A", "#1F7A14"];
-    const golds = ["#FFD700", "#FFC107", "#F5B300"];
+    const greens = ["#1A5C38", "#2E8054", "#134529"];
+    const golds = ["#C9A84C", "#E0BE5A", "#B89733"];
     const colors = [...greens, ...golds];
     // Two angled bursts for a richer effect
     confetti({ particleCount: 120, spread: 70, startVelocity: 55, origin: { x: 0.2, y: 0.7 }, colors });
@@ -533,7 +551,7 @@ export default function Play() {
               animate={{ opacity: 1, scale: 1 }}
               className="mx-auto mb-3 inline-flex items-center gap-2 px-3 py-1 rounded-full text-sm font-bold"
               style={{
-                background: "linear-gradient(90deg, #2CA01C, #FFD700)",
+                background: "linear-gradient(90deg, #1A5C38, #C9A84C)",
                 color: "#fff",
               }}
             >
@@ -727,7 +745,7 @@ export default function Play() {
               </div>
             </div>
 
-            {/* Choices */}
+            {/* Choices — taller for mobile touch targets */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {current.choices.map((choice) => {
                 const isCorrect = choice.englishName === current.correctSurahName;
@@ -742,7 +760,7 @@ export default function Play() {
                     style = "border-primary bg-primary text-primary-foreground";
                     icon = <Check className="w-5 h-5" />;
                   } else if (isSelected) {
-                    style = "border-red-500 bg-red-500 text-white";
+                    style = "border-destructive bg-destructive text-white";
                     icon = <X className="w-5 h-5" />;
                   } else {
                     style = "border-border/50 bg-muted/20 text-muted-foreground opacity-60";
@@ -754,9 +772,9 @@ export default function Play() {
                     key={choice.englishName}
                     onClick={() => handleChoice(choice.englishName)}
                     disabled={revealed}
-                    className={`w-full px-5 py-4 rounded-xl border-2 font-semibold text-base flex items-center justify-between gap-3 transition-all active:scale-[0.98] disabled:cursor-not-allowed ${style}`}
+                    className={`w-full min-h-[60px] px-5 py-5 rounded-xl border-2 font-semibold text-base sm:text-lg flex items-center justify-between gap-3 transition-all active:scale-[0.98] disabled:cursor-not-allowed ${style}`}
                   >
-                    <span className={`text-left ${lang !== "en" ? "font-arabic text-lg" : ""}`}>
+                    <span className={`text-left ${lang !== "en" ? "font-arabic text-xl" : ""}`}>
                       {displayName}
                     </span>
                     {icon}
@@ -765,12 +783,78 @@ export default function Play() {
               })}
             </div>
 
+            {/* ── Post-answer Surah Info card ─────────────────────────────
+                Shown after the user picks an answer. Surfaces:
+                - the surah name (English + Arabic),
+                - the verse position ("Verse X of Y"),
+                - revelation place (Meccan/Medinan), and
+                - the English translation of the ayah they just heard.
+                Helps the user actually learn from each question. */}
+            {selected && (
+              <motion.div
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.05 }}
+                className="mt-5 rounded-2xl border border-border bg-card overflow-hidden"
+              >
+                {/* Surah header */}
+                <div className="px-5 py-4 border-b border-border bg-primary/5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <BookOpen className="w-5 h-5 text-primary shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-base sm:text-lg font-bold text-foreground truncate">
+                          {current.correctSurahName}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {t("surahLabel")} {current.correctSurahNumber} · {t("verseLabel")} {current.ayahNumberInSurah} {t("of")} {current.totalAyahsInSurah}
+                        </p>
+                      </div>
+                    </div>
+                    <p
+                      dir="rtl"
+                      lang="ar"
+                      className="font-arabic text-2xl sm:text-3xl text-primary leading-none shrink-0"
+                    >
+                      {current.correctSurahArabicName}
+                    </p>
+                  </div>
+                  <div className="mt-3 flex items-center gap-1.5 text-xs">
+                    <MapPin className="w-3.5 h-3.5" style={{ color: "#C9A84C" }} />
+                    <span className="text-muted-foreground">
+                      {current.revelationType === "Medinan" ? t("revealedMedinan") : t("revealedMeccan")}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Translation */}
+                <div className="px-5 py-4">
+                  <p className="text-[10px] uppercase tracking-wider font-semibold mb-2" style={{ color: "#C9A84C" }}>
+                    {t("translationTitle")}
+                  </p>
+                  {hintLoading && !hintText ? (
+                    <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      {t("loadingTranslation")}
+                    </span>
+                  ) : hintText ? (
+                    <p lang="en" dir="ltr" className="text-sm sm:text-base text-foreground leading-relaxed italic">
+                      "{hintText}"
+                    </p>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">{t("translationError")}</p>
+                  )}
+                </div>
+              </motion.div>
+            )}
+
             {/* Next button + listening status — appear after answer */}
             {selected && (
               <motion.div
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="mt-4 flex flex-col items-center gap-2"
+                transition={{ delay: 0.1 }}
+                className="mt-4 mb-2 flex flex-col items-center gap-2"
               >
                 {audioPlaying && (
                   <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-muted-foreground text-center">
@@ -780,8 +864,7 @@ export default function Play() {
                 )}
                 <button
                   onClick={advance}
-                  style={{ backgroundColor: "#2CA01C" }}
-                  className="w-full sm:w-auto sm:min-w-[14rem] px-6 py-3.5 rounded-xl text-white font-bold text-base shadow-lg shadow-[#2CA01C]/25 flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all"
+                  className="w-full sm:w-auto sm:min-w-[14rem] min-h-[56px] px-6 py-4 rounded-xl bg-primary text-primary-foreground font-bold text-base shadow-lg shadow-primary/25 flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all"
                 >
                   {currentIdx + 1 >= questions.length ? t("seeResults") : t("nextQuestion")}
                   <ChevronRight className="w-5 h-5 rtl:rotate-180" />
