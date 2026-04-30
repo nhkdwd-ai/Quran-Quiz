@@ -370,23 +370,32 @@ export default function Play() {
     };
   }, []);
 
-  // Prefetch the NEXT question's audio while the user is on the current one,
-  // so by the time they tap "Next" the file is already in browser cache.
-  // Uses an off-DOM Audio() with preload="auto" — the browser starts the GET
-  // immediately and stores the response in the HTTP cache.
+  // Prefetch upcoming audio files so question transitions feel instant.
+  // - On initial load: warm cache for the next 3 questions in parallel.
+  // - As the user advances: keep a 2-question lookahead.
+  // Uses off-DOM Audio() with preload="auto" — the browser issues the GET
+  // immediately and stores the response in the HTTP cache. By the time the
+  // user taps "Next", the audio is local and plays without buffering.
   useEffect(() => {
-    if (phase !== "playing") return;
-    const next = questions[currentIdx + 1];
-    if (!next?.audioUrl) return;
-    const pre = new Audio();
-    pre.preload = "auto";
-    pre.src = next.audioUrl;
+    if (phase !== "playing" || questions.length === 0) return;
+    const lookahead = currentIdx === 0 ? 3 : 2;
+    const preloads: HTMLAudioElement[] = [];
+    for (let i = 1; i <= lookahead; i++) {
+      const q = questions[currentIdx + i];
+      if (!q?.audioUrl) continue;
+      const pre = new Audio();
+      pre.preload = "auto";
+      pre.src = q.audioUrl;
+      preloads.push(pre);
+    }
     return () => {
-      try {
-        pre.pause();
-        pre.removeAttribute("src");
-        pre.load();
-      } catch { /* no-op */ }
+      preloads.forEach((pre) => {
+        try {
+          pre.pause();
+          pre.removeAttribute("src");
+          pre.load();
+        } catch { /* no-op */ }
+      });
     };
   }, [currentIdx, phase, questions]);
 
