@@ -26,6 +26,12 @@ type Question = {
 
 const TOTAL_QUESTIONS = 10;
 
+/** Render a score that may have a half-point. Whole numbers stay as
+ *  integers; halves render as "7.5" (not "7.50"). */
+function formatScore(n: number): string {
+  return n % 1 === 0 ? String(n) : n.toFixed(1);
+}
+
 /** Curated list of surahs commonly recognized by anyone with basic Quran
  *  familiarity (Friday surahs, daily-recitation surahs, well-known stories,
  *  etc.). All are LONGER surahs (none from Juz 30) so Normal mode is harder
@@ -233,6 +239,10 @@ export default function Play() {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [score, setScore] = useState(0);
+  // Raw count of correct answers, ignoring the hint penalty. Stored
+  // separately so the leaderboard's `correctAnswers` field still reflects
+  // accuracy while `score` reflects performance after penalties.
+  const [correctCount, setCorrectCount] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [usedFallback, setUsedFallback] = useState(false);
   const [audioPlaying, setAudioPlaying] = useState(false);
@@ -242,6 +252,12 @@ export default function Play() {
   const [hintText, setHintText] = useState<string | null>(null);
   const [hintLoading, setHintLoading] = useState(false);
   const [hintError, setHintError] = useState(false);
+  // True only when the user explicitly tapped "Show Hint" BEFORE answering.
+  // The auto-fetch that runs after the user picks an answer (so the review
+  // card has a translation ready) does NOT flip this — that's not "using a
+  // hint", that's just showing the answer. Half-point penalty is applied
+  // only when this is true and the answer was correct.
+  const [hintUsedThisQuestion, setHintUsedThisQuestion] = useState(false);
 
   // End-of-quiz state
   const [playerName, setPlayerName] = useState("");
@@ -291,8 +307,11 @@ export default function Play() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           playerName: name,
-          score,
-          correctAnswers: score,
+          // DB `score` is integer — round half-point penalties up so a
+          // 7.5 leaderboard entry stores as 8. `correctAnswers` stays as
+          // the raw count of correct picks regardless of hint use.
+          score: Math.round(score),
+          correctAnswers: correctCount,
           totalQuestions: questions.length,
           gameMode: "surah",
           difficulty,
@@ -316,7 +335,7 @@ export default function Play() {
     // automatically tracks the live domain (including future custom domains
     // or renamed deployments) instead of being hard-coded to one URL.
     const url = typeof window !== "undefined" ? window.location.origin + "/" : "/";
-    const msg = `I just scored ${score} on QuranQuiz! 📖 Can you beat my streak? Try it here: ${url}`;
+    const msg = `I just scored ${formatScore(score)} on QuranQuiz! 📖 Can you beat my streak? Try it here: ${url}`;
     try {
       await navigator.clipboard.writeText(msg);
       setShareCopied(true);
@@ -471,7 +490,11 @@ export default function Play() {
     setSelected(choice);
     const isCorrect = choice === current.correctSurahName;
     if (isCorrect) {
-      setScore(s => s + 1);
+      // Half-point penalty if the player asked for a translation hint
+      // BEFORE answering. Wrong answers get 0 either way.
+      const gained = hintUsedThisQuestion ? 0.5 : 1;
+      setScore(s => s + gained);
+      setCorrectCount(c => c + 1);
       playCorrectSound();
     } else {
       playIncorrectSound();
@@ -479,10 +502,12 @@ export default function Play() {
     // Audio keeps playing; user clicks "Next" when ready.
   };
 
-  /** Fetch + show the English translation as a hint for the current question. */
-  const handleShowHint = async () => {
+  /** Internal: actually fetch and render the translation. The `markUsed`
+   *  flag controls whether this counts as a "hint used" for scoring. */
+  const fetchHint = async (markUsed: boolean) => {
     if (!current) return;
     if (hintText) return; // already shown
+    if (markUsed) setHintUsedThisQuestion(true);
     setHintLoading(true);
     setHintError(false);
     try {
@@ -499,19 +524,24 @@ export default function Play() {
     }
   };
 
+  /** Fired when the user taps the "Show Hint" button. Counts as a hint use. */
+  const handleShowHint = () => fetchHint(true);
+
   /** Reset hint state whenever the question changes. */
   useEffect(() => {
     setHintText(null);
     setHintError(false);
     setHintLoading(false);
+    setHintUsedThisQuestion(false);
   }, [currentIdx]);
 
   /** Auto-fetch translation as soon as the user picks an answer, so the
-   *  post-answer review card has the verse meaning ready to display. */
+   *  post-answer review card has the verse meaning ready to display.
+   *  This is NOT a "hint" — the answer is already locked in. */
   useEffect(() => {
     if (!selected) return;
     if (hintText || hintLoading) return;
-    handleShowHint();
+    fetchHint(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
 
@@ -541,8 +571,10 @@ export default function Play() {
   const handleRestart = () => {
     setPhase("loading");
     setScore(0);
+    setCorrectCount(0);
     setCurrentIdx(0);
     setSelected(null);
+    setHintUsedThisQuestion(false);
     buildQuestionsFromApi(difficulty)
       .then(qs => { setQuestions(qs); setPhase("playing"); })
       .catch(() => {
@@ -601,7 +633,7 @@ export default function Play() {
             </motion.div>
           )}
           <p className="text-lg text-muted-foreground mb-2">
-            {t("youScored")} <span className="text-primary font-bold text-2xl">{score}</span>
+            {t("youScored")} <span className="text-primary font-bold text-2xl">{formatScore(score)}</span>
             <span className="text-muted-foreground"> / {questions.length}</span>
           </p>
           <p className="text-xs uppercase tracking-wider text-muted-foreground mb-7">
@@ -702,7 +734,7 @@ export default function Play() {
             {t("questionLabel")} <span className="text-foreground font-bold">{currentIdx + 1}</span> {t("of")} {questions.length}
           </span>
           <span className="text-sm font-semibold px-3 py-1 rounded-full bg-primary/10 text-primary">
-            {t("score")}: {score}
+            {t("score")}: {formatScore(score)}
           </span>
         </div>
 
@@ -768,13 +800,14 @@ export default function Play() {
 
               {/* Show-Hint button + revealed translation */}
               <div className="mt-5 flex flex-col items-center gap-2">
-                {!hintText && !hintLoading && !hintError && (
+                {!hintText && !hintLoading && !hintError && !selected && (
                   <button
                     onClick={handleShowHint}
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border border-border text-muted-foreground hover:text-primary hover:border-primary/50 transition-colors"
                   >
                     <Lightbulb className="w-3.5 h-3.5" />
                     {t("showHint")}
+                    <span className="text-[10px] opacity-70">{t("hintCost")}</span>
                   </button>
                 )}
                 {hintLoading && (

@@ -77,6 +77,7 @@ const en: Dict = {
   revealedMedinan: "Revealed in Medina",
   exitQuiz: "Exit",
   exitConfirm: "Exit the quiz? Your progress will be lost.",
+  hintCost: "(−½ pt)",
 
   // End screen
   newHighScore: "🎉 New High Score!",
@@ -146,6 +147,7 @@ const ur: Dict = {
   revealedMedinan: "مدنی",
   exitQuiz: "باہر نکلیں",
   exitConfirm: "کوئز سے باہر نکلیں؟ آپ کی پیشرفت ضائع ہو جائے گی۔",
+  hintCost: "(−½ پوائنٹ)",
 
   newHighScore: "🎉 نیا بہترین اسکور!",
   challengeFriend: "دوست کو چیلنج کریں",
@@ -213,6 +215,7 @@ const ar: Dict = {
   revealedMedinan: "مدنية",
   exitQuiz: "خروج",
   exitConfirm: "هل تريد الخروج من الاختبار؟ سيتم فقدان تقدمك.",
+  hintCost: "(−½ نقطة)",
 
   newHighScore: "🎉 رقم قياسي جديد!",
   challengeFriend: "تحدَّ صديقاً",
