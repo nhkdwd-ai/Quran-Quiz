@@ -62,14 +62,14 @@ const NORMAL_FAMOUS_SURAHS = new Set<number>([
 ]);
 
 /** Filter which surahs can be selected based on difficulty.
- *  - easy:   last 2 juz (Juz 29–30) — short, common surahs
+ *  - easy:   Juz 30 only (surahs 78–114) — matches the home-screen label
  *  - normal: curated famous surahs from juz 1–28 (Yasin, Al-Mulk, Yusuf, etc.)
  *  - hard (Hafiz Mode): first 10 juz (long, heavy surahs) */
 function poolForDifficulty(surahs: Surah[], difficulty: Difficulty): Surah[] {
   return surahs.filter(s => {
     if (difficulty === "easy") {
-      const juz = SURAH_TO_JUZ[s.number] ?? 30;
-      return juz >= 29; // last 2 juz
+      // Juz 30 starts at An-Naba (78) and runs to An-Nas (114).
+      return s.number >= 78;
     }
     if (difficulty === "normal") {
       return NORMAL_FAMOUS_SURAHS.has(s.number);
