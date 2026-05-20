@@ -162,7 +162,8 @@ function buildChoices(correct: Choice, distractorPool: Choice[]): Choice[] {
 
 async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]> {
   const surahs = await getSurahs();
-  const pool = poolForDifficulty(surahs, difficulty);
+  // Exclude Al-Fatiha (surah 1) — too well-known to be a fair quiz item.
+  const pool = poolForDifficulty(surahs, difficulty).filter(s => s.number !== 1);
   // Distractors come from the SAME difficulty pool — otherwise Hard mode
   // (Juz 1–10) would show Juz 30 surah names as decoys, making the answer
   // obvious and breaking the difficulty contract.
