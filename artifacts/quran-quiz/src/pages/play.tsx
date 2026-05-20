@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2, Trophy, Lightbulb, Share2, BookOpen, MapPin, LogOut, Mic, MicOff, Flame, Play as PlayIcon, Pause } from "lucide-react";
+import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2, Trophy, Lightbulb, Share2, BookOpen, MapPin, LogOut } from "lucide-react";
 import confetti from "canvas-confetti";
-import { getSurahs, getAyahText, getAyahTranslation, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, pickRandomReciter, getSurahDisplayName, SURAH_NAMES_AR, SURAH_TO_JUZ, type Surah } from "@/lib/quran-api";
+import { getSurahs, getAyahText, getAyahTranslation, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, pickRandomReciter, getSurahDisplayName, SURAH_TO_JUZ, type Surah } from "@/lib/quran-api";
 import { useT, useLang } from "@/lib/i18n";
 import { playCorrectSound, playIncorrectSound } from "@/lib/sfx";
-import { isVoiceSupported, startVoice, matchSurah, type VoiceSession, type SurahCandidate } from "@/lib/voice";
 
 type Difficulty = "easy" | "normal" | "hard";
 
@@ -222,34 +221,6 @@ function buildFallbackQuestions(): Question[] {
   })).sort(() => Math.random() - 0.5);
 }
 
-/** Pick a "related" verse to play after answering. We surface a different
- *  verse from the SAME surah so the user gets context — usually verse 1
- *  (the opening). If the question's ayah was already verse 1, use verse 2. */
-function pickRelatedVerse(currentVerse: number, totalAyahs: number): number {
-  if (currentVerse !== 1) return 1;
-  if (totalAyahs >= 2) return 2;
-  return 1;
-}
-
-/** Fetch a verse audio URL using the Quran Foundation API. Falls back to
- *  the everyayah.com CDN when QF credentials aren't configured (so the
- *  feature still works in deployments without the secret). */
-async function fetchRelatedAyahAudio(surah: number, ayah: number): Promise<string> {
-  // recitationId 7 = Mishary Alafasy in QF's chapter_recitations list
-  const url = `/api/quran/verse-audio?surah=${surah}&ayah=${ayah}&recitationId=7`;
-  try {
-    const res = await fetch(url);
-    if (res.ok) {
-      const data = await res.json() as { url?: string };
-      if (data.url) return data.url;
-    }
-  } catch { /* network — fall through to CDN */ }
-  // Fallback — public everyayah CDN, no auth required.
-  const s = String(surah).padStart(3, "0");
-  const a = String(ayah).padStart(3, "0");
-  return proxiedAudioUrl(`https://everyayah.com/data/Alafasy_128kbps/${s}${a}.mp3`);
-}
-
 function parseDifficulty(search: string): Difficulty {
   const params = new URLSearchParams(search);
   const v = params.get("difficulty");
@@ -287,41 +258,6 @@ export default function Play() {
   // hint", that's just showing the answer. Half-point penalty is applied
   // only when this is true and the answer was correct.
   const [hintUsedThisQuestion, setHintUsedThisQuestion] = useState(false);
-
-  // ── Per-question streak ────────────────────────────────────────────────
-  // Increments on every consecutive correct answer in this quiz session,
-  // resets to 0 on any wrong answer. Shown as 🔥 + number in the top bar.
-  // This is intentionally session-scoped (not persisted) — it's the
-  // "answer streak" the user asked for, separate from the legacy daily
-  // streak helpers in quran-api.ts.
-  const [questionStreak, setQuestionStreak] = useState(0);
-
-  // Brief full-screen tint that flashes green or red right after the user
-  // picks an answer — adds a satisfying tactile feel to right/wrong.
-  const [feedbackFlash, setFeedbackFlash] = useState<"correct" | "wrong" | null>(null);
-
-  // Streak-milestone toast text shown briefly above the choices.
-  const [streakToast, setStreakToast] = useState<string | null>(null);
-
-  // ── Voice answer mode ─────────────────────────────────────────────────
-  const voiceSupported = isVoiceSupported();
-  const [voiceListening, setVoiceListening] = useState(false);
-  const [voicePartial, setVoicePartial] = useState("");
-  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
-  const voiceSessionRef = useRef<VoiceSession | null>(null);
-
-  // ── Related-ayah audio (post-answer) ──────────────────────────────────
-  const [relatedUrl, setRelatedUrl] = useState<string | null>(null);
-  const [relatedLoading, setRelatedLoading] = useState(false);
-  const [relatedError, setRelatedError] = useState(false);
-  const [relatedPlaying, setRelatedPlaying] = useState(false);
-  const relatedAudioRef = useRef<HTMLAudioElement | null>(null);
-  // Monotonic request id so late-arriving fetches for a previous question
-  // don't clobber state for the current one (race on rapid "Next" taps).
-  const relatedReqRef = useRef(0);
-  // Prevents voice's onFinal from firing handleChoice twice if the engine
-  // emits multiple finals before React commits `selected`.
-  const answerLockRef = useRef(false);
 
   // End-of-quiz state
   const [playerName, setPlayerName] = useState("");
@@ -539,11 +475,7 @@ export default function Play() {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
     }
-    if (relatedAudioRef.current) {
-      try { relatedAudioRef.current.pause(); relatedAudioRef.current.currentTime = 0; } catch { /* ignore */ }
-    }
     setAudioPlaying(false);
-    setRelatedPlaying(false);
 
     if (currentIdx + 1 >= questions.length) {
       setPhase("done");
@@ -554,14 +486,7 @@ export default function Play() {
   };
 
   const handleChoice = (choice: string) => {
-    if (selected || answerLockRef.current) return; // lock after first click
-    answerLockRef.current = true;
-    // Stop voice immediately so a second `onFinal` can't squeeze in.
-    if (voiceSessionRef.current) {
-      try { voiceSessionRef.current.stop(); } catch { /* ignore */ }
-      voiceSessionRef.current = null;
-      setVoiceListening(false);
-    }
+    if (selected) return; // lock after first click
     setSelected(choice);
     const isCorrect = choice === current.correctSurahName;
     if (isCorrect) {
@@ -571,108 +496,11 @@ export default function Play() {
       setScore(s => s + gained);
       setCorrectCount(c => c + 1);
       playCorrectSound();
-
-      // Per-answer streak — increment, then check for a milestone
-      // celebration (3 / 5 / 10 in a row).
-      setQuestionStreak((prev) => {
-        const next = prev + 1;
-        if (next === 3 || next === 5 || next === 10) {
-          fireStreakConfetti(next);
-          const key = next === 10 ? "streakMilestone10" : next === 5 ? "streakMilestone5" : "streakMilestone3";
-          setStreakToast(t(key));
-          window.setTimeout(() => setStreakToast(null), 2200);
-        }
-        return next;
-      });
-
-      // Quick green flash for satisfying right-answer feedback
-      setFeedbackFlash("correct");
-      window.setTimeout(() => setFeedbackFlash(null), 450);
     } else {
       playIncorrectSound();
-      // Reset streak on a wrong answer
-      setQuestionStreak(0);
-      setFeedbackFlash("wrong");
-      window.setTimeout(() => setFeedbackFlash(null), 450);
     }
     // Audio keeps playing; user clicks "Next" when ready.
   };
-
-  // ── Voice answer mode ──────────────────────────────────────────────────
-  const stopVoice = () => {
-    voiceSessionRef.current?.stop();
-    voiceSessionRef.current = null;
-    setVoiceListening(false);
-  };
-
-  const handleVoice = () => {
-    if (!current || selected || answerLockRef.current) return;
-    if (!voiceSupported) {
-      setVoiceStatus(t("voiceUnsupported"));
-      return;
-    }
-    if (voiceListening) {
-      stopVoice();
-      return;
-    }
-    setVoicePartial("");
-    setVoiceStatus(null);
-    // Pause both audio elements so the mic doesn't pick up recitation.
-    try { audioRef.current?.pause(); } catch { /* ignore */ }
-    try { relatedAudioRef.current?.pause(); } catch { /* ignore */ }
-    setAudioPlaying(false);
-    setRelatedPlaying(false);
-
-    // Build matching candidates from the current question's choices.
-    // Each choice gets English transliterations + the Arabic name as aliases.
-    const candidates: SurahCandidate[] = current.choices.map((c) => {
-      const aliases = [c.englishName];
-      // Split "Al-Baqarah" → also accept "Baqarah", "Baqara".
-      const noPrefix = c.englishName.replace(/^(Al|An|Ar|As|At|Az|Ad|Ash|Adh)-/i, "");
-      if (noPrefix !== c.englishName) aliases.push(noPrefix);
-      // Arabic name (without "Al-")
-      const ar = SURAH_NAMES_AR[c.surahNumber];
-      if (ar) aliases.push(ar, ar.replace(/^ال/, ""));
-      return { key: c.englishName, aliases };
-    });
-
-    const session = startVoice({
-      lang: lang === "ar" ? "ar-SA" : lang === "ur" ? "ur-PK" : "en-US",
-      onPartial: (text) => setVoicePartial(text),
-      onFinal: (text) => {
-        setVoicePartial(text);
-        const matched = matchSurah(text, candidates);
-        if (matched) {
-          handleChoice(matched);
-        } else {
-          setVoiceStatus(t("voiceNoMatch"));
-        }
-      },
-      onError: (err) => {
-        if (err === "not-allowed" || err === "service-not-allowed") {
-          setVoiceStatus(t("voicePermissionError"));
-        } else if (err === "no-speech") {
-          setVoiceStatus(t("voiceNoMatch"));
-        }
-      },
-      onEnd: () => {
-        voiceSessionRef.current = null;
-        setVoiceListening(false);
-      },
-    });
-    // Only enter "listening" UI state if the engine actually started.
-    if (session) {
-      voiceSessionRef.current = session;
-      setVoiceListening(true);
-    } else {
-      setVoiceStatus(t("voiceUnsupported"));
-    }
-  };
-
-  // Stop voice + related audio whenever the question changes or on unmount
-  useEffect(() => {
-    return () => { stopVoice(); };
-  }, []);
 
   /** Internal: actually fetch and render the translation. The `markUsed`
    *  flag controls whether this counts as a "hint used" for scoring. */
@@ -705,52 +533,7 @@ export default function Play() {
     setHintError(false);
     setHintLoading(false);
     setHintUsedThisQuestion(false);
-    // Reset post-answer state too
-    setRelatedUrl(null);
-    setRelatedLoading(false);
-    setRelatedError(false);
-    setRelatedPlaying(false);
-    setVoiceStatus(null);
-    setVoicePartial("");
-    stopVoice();
-    answerLockRef.current = false;
-    // Invalidate any in-flight related-audio fetch for the previous question.
-    relatedReqRef.current += 1;
-    // Pause any lingering related-ayah audio from the previous question
-    const ra = relatedAudioRef.current;
-    if (ra) { try { ra.pause(); ra.currentTime = 0; } catch { /* ignore */ } }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentIdx]);
-
-  /** Fetch the related-ayah audio URL once the user answers. Guarded with
-   *  a request id so a late response from a previous question can't bind
-   *  the wrong audio to the current one. */
-  useEffect(() => {
-    if (!selected || !current) return;
-    if (relatedUrl || relatedLoading) return;
-    const ayah = pickRelatedVerse(current.ayahNumberInSurah, current.totalAyahsInSurah);
-    const reqId = ++relatedReqRef.current;
-    setRelatedLoading(true);
-    setRelatedError(false);
-    fetchRelatedAyahAudio(current.correctSurahNumber, ayah)
-      .then((u) => { if (relatedReqRef.current === reqId) setRelatedUrl(u); })
-      .catch(() => { if (relatedReqRef.current === reqId) setRelatedError(true); })
-      .finally(() => { if (relatedReqRef.current === reqId) setRelatedLoading(false); });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, current]);
-
-  const toggleRelated = () => {
-    const a = relatedAudioRef.current;
-    if (!a) return;
-    if (a.paused) {
-      // Pause the main recitation so they don't play over each other
-      try { audioRef.current?.pause(); } catch { /* ignore */ }
-      setAudioPlaying(false);
-      a.play().catch(() => setRelatedError(true));
-    } else {
-      a.pause();
-    }
-  };
 
   /** Auto-fetch translation as soon as the user picks an answer, so the
    *  post-answer review card has the verse meaning ready to display.
@@ -761,26 +544,6 @@ export default function Play() {
     fetchHint(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected]);
-
-  /** Fire confetti scaled to streak length — bigger burst for bigger streaks. */
-  const fireStreakConfetti = (n: number) => {
-    const greens = ["#1A5C38", "#2E8054", "#134529"];
-    const golds = ["#C9A84C", "#E0BE5A", "#B89733"];
-    const colors = [...greens, ...golds];
-    const intensity = n >= 10 ? 1.5 : n >= 5 ? 1.1 : 0.8;
-    confetti({
-      particleCount: Math.round(60 * intensity),
-      spread: 60,
-      startVelocity: 45,
-      origin: { x: 0.5, y: 0.6 },
-      colors,
-    });
-    if (n >= 5) {
-      window.setTimeout(() => {
-        confetti({ particleCount: 40, spread: 100, startVelocity: 30, origin: { x: 0.5, y: 0.4 }, colors });
-      }, 180);
-    }
-  };
 
   /** Fire a burst of green + gold confetti for a new high score. */
   const fireHighScoreConfetti = () => {
@@ -825,10 +588,6 @@ export default function Play() {
     const a = audioRef.current;
     if (!a) return;
     if (a.paused) {
-      // Pause the related-ayah audio (if any) so the two recitations
-      // don't play over each other.
-      try { relatedAudioRef.current?.pause(); } catch { /* ignore */ }
-      setRelatedPlaying(false);
       a.play().catch(() => {});
     } else {
       a.pause();
@@ -974,66 +733,10 @@ export default function Play() {
           <span className="text-sm font-medium text-muted-foreground">
             {t("questionLabel")} <span className="text-foreground font-bold">{currentIdx + 1}</span> {t("of")} {questions.length}
           </span>
-          <div className="flex items-center gap-1.5">
-            {/* Per-answer streak — only renders once the user has at least one
-                consecutive correct. Pulse-scale animation on each increment. */}
-            <AnimatePresence>
-              {questionStreak > 0 && (
-                <motion.span
-                  key={questionStreak}
-                  initial={{ scale: 0.6, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  exit={{ scale: 0.6, opacity: 0 }}
-                  transition={{ type: "spring", stiffness: 380, damping: 18 }}
-                  className="text-sm font-semibold px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 inline-flex items-center gap-1"
-                  title={t("streakLabel")}
-                  aria-label={`${t("streakLabel")}: ${questionStreak}`}
-                >
-                  <Flame className="w-3.5 h-3.5" />
-                  {questionStreak}
-                </motion.span>
-              )}
-            </AnimatePresence>
-            <span className="text-sm font-semibold px-3 py-1 rounded-full bg-primary/10 text-primary">
-              {t("score")}: {formatScore(score)}
-            </span>
-          </div>
+          <span className="text-sm font-semibold px-3 py-1 rounded-full bg-primary/10 text-primary">
+            {t("score")}: {formatScore(score)}
+          </span>
         </div>
-
-        {/* Brief tinted full-screen flash for satisfying answer feedback.
-            pointer-events-none so it never blocks subsequent taps. */}
-        <AnimatePresence>
-          {feedbackFlash && (
-            <motion.div
-              key={feedbackFlash}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 0.18 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.35, ease: "easeOut" }}
-              className={`pointer-events-none fixed inset-0 z-40 ${
-                feedbackFlash === "correct" ? "bg-primary" : "bg-destructive"
-              }`}
-              aria-hidden
-            />
-          )}
-        </AnimatePresence>
-
-        {/* Streak milestone toast */}
-        <AnimatePresence>
-          {streakToast && (
-            <motion.div
-              initial={{ opacity: 0, y: -10, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -10, scale: 0.95 }}
-              transition={{ type: "spring", stiffness: 320, damping: 22 }}
-              className="fixed top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-foreground text-background text-sm font-semibold shadow-lg"
-              role="status"
-              aria-live="polite"
-            >
-              {streakToast}
-            </motion.div>
-          )}
-        </AnimatePresence>
 
         {/* Progress bar */}
         <div className="w-full h-1.5 bg-muted rounded-full overflow-hidden mb-6 sm:mb-10">
@@ -1133,48 +836,8 @@ export default function Play() {
               </div>
             </div>
 
-            {/* Voice answer mode — sits between the hint and choices.
-                Tap to start listening, tap again to cancel. Supported only
-                where the browser exposes SpeechRecognition (Chrome, Edge,
-                Safari on iOS 14.5+). Hidden once an answer is locked in. */}
-            {!selected && voiceSupported && (
-              <div className="mt-4 mb-1 flex flex-col items-center gap-1.5">
-                <motion.button
-                  type="button"
-                  onClick={handleVoice}
-                  whileTap={{ scale: 0.94 }}
-                  aria-pressed={voiceListening}
-                  aria-label={voiceListening ? t("voiceListening") : t("voiceTapToSpeak")}
-                  className={`relative inline-flex items-center gap-2 px-4 py-2 rounded-full border-2 text-sm font-medium transition-all ${
-                    voiceListening
-                      ? "border-primary bg-primary text-primary-foreground shadow-lg shadow-primary/30"
-                      : "border-border bg-card text-muted-foreground hover:text-primary hover:border-primary/50"
-                  }`}
-                >
-                  {voiceListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                  <span>{voiceListening ? t("voiceListening") : t("voiceMode")}</span>
-                  {voiceListening && (
-                    <motion.span
-                      className="absolute inset-0 rounded-full border-2 border-primary pointer-events-none"
-                      animate={{ scale: [1, 1.25], opacity: [0.6, 0] }}
-                      transition={{ duration: 1.1, repeat: Infinity, ease: "easeOut" }}
-                      aria-hidden
-                    />
-                  )}
-                </motion.button>
-                {voicePartial && (
-                  <span className="text-xs text-muted-foreground italic max-w-[20rem] truncate">
-                    "{voicePartial}"
-                  </span>
-                )}
-                {voiceStatus && !voiceListening && (
-                  <span className="text-xs text-amber-600 dark:text-amber-400">{voiceStatus}</span>
-                )}
-              </div>
-            )}
-
             {/* Choices — taller for mobile touch targets */}
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {current.choices.map((choice) => {
                 const isCorrect = choice.englishName === current.correctSurahName;
                 const isSelected = selected === choice.englishName;
@@ -1272,49 +935,6 @@ export default function Play() {
                   ) : (
                     <p className="text-sm text-muted-foreground">{t("translationError")}</p>
                   )}
-                </div>
-
-                {/* Related ayah — a different verse from the same surah,
-                    so the user can hear more of the surah they were just
-                    quizzed on. Audio is fetched from the Quran Foundation
-                    API with an everyayah.com fallback. */}
-                <div className="px-5 py-4 border-t border-border bg-primary/[0.03]">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: "#C9A84C" }}>
-                        {t("relatedAyah")}
-                      </p>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        {t("surahLabel")} {current.correctSurahNumber} · {t("verseLabel")} {pickRelatedVerse(current.ayahNumberInSurah, current.totalAyahsInSurah)}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={toggleRelated}
-                      disabled={relatedLoading || relatedError || !relatedUrl}
-                      aria-label={relatedPlaying ? t("pauseRelated") : t("playRelated")}
-                      className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-primary text-primary-foreground shadow-md shadow-primary/20 active:scale-[0.95] hover:brightness-110 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:shadow-none"
-                    >
-                      {relatedLoading
-                        ? <Loader2 className="w-4 h-4 animate-spin" />
-                        : relatedPlaying
-                          ? <Pause className="w-4 h-4" />
-                          : <PlayIcon className="w-4 h-4 rtl:rotate-180" />}
-                    </button>
-                  </div>
-                  {relatedError && (
-                    <p className="text-xs text-muted-foreground mt-2">{t("relatedUnavailable")}</p>
-                  )}
-                  {/* Hidden audio element — drives the play/pause button above */}
-                  <audio
-                    ref={relatedAudioRef}
-                    src={relatedUrl ?? undefined}
-                    onPlay={() => setRelatedPlaying(true)}
-                    onPause={() => setRelatedPlaying(false)}
-                    onEnded={() => setRelatedPlaying(false)}
-                    onError={() => { setRelatedError(true); setRelatedPlaying(false); }}
-                    preload="auto"
-                  />
                 </div>
               </motion.div>
             )}
