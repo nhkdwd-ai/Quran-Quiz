@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2, Trophy, Lightbulb, Share2, BookOpen, MapPin } from "lucide-react";
+import { Loader2, Check, X, Home as HomeIcon, RotateCw, ChevronRight, Volume2, Trophy, Lightbulb, Share2, BookOpen, MapPin, LogOut } from "lucide-react";
 import confetti from "canvas-confetti";
 import { getSurahs, getAyahText, getAyahTranslation, getRandomAyahAudio, getRandomInt, getRandomItems, proxiedAudioUrl, pickRandomReciter, getSurahDisplayName, SURAH_TO_JUZ, type Surah } from "@/lib/quran-api";
 import { useT, useLang } from "@/lib/i18n";
@@ -680,8 +680,24 @@ export default function Play() {
     <div className="flex-1 flex flex-col px-4 sm:px-6 py-6 sm:py-10">
       <div className="w-full max-w-2xl mx-auto flex flex-col flex-1">
 
-        {/* Top bar: progress + score */}
-        <div className="flex items-center justify-between mb-5">
+        {/* Top bar: exit + progress + score.
+            Exit button confirms before bailing so the user doesn't lose
+            their in-progress quiz with an accidental tap. */}
+        <div className="flex items-center justify-between gap-3 mb-5">
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm(t("exitConfirm"))) {
+                setLocation("/");
+              }
+            }}
+            aria-label={t("exitQuiz")}
+            title={t("exitQuiz")}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-border bg-card text-muted-foreground hover:text-foreground hover:border-primary hover:bg-primary/5 active:scale-[0.97] transition-all text-sm font-medium"
+          >
+            <LogOut className="w-4 h-4 rtl:rotate-180" />
+            <span className="hidden sm:inline">{t("exitQuiz")}</span>
+          </button>
           <span className="text-sm font-medium text-muted-foreground">
             {t("questionLabel")} <span className="text-foreground font-bold">{currentIdx + 1}</span> {t("of")} {questions.length}
           </span>

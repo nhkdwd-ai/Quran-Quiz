@@ -75,6 +75,8 @@ const en: Dict = {
   verseLabel: "Verse",
   revealedMeccan: "Revealed in Mecca",
   revealedMedinan: "Revealed in Medina",
+  exitQuiz: "Exit",
+  exitConfirm: "Exit the quiz? Your progress will be lost.",
 
   // End screen
   newHighScore: "🎉 New High Score!",
@@ -142,6 +144,8 @@ const ur: Dict = {
   verseLabel: "آیت",
   revealedMeccan: "مکی",
   revealedMedinan: "مدنی",
+  exitQuiz: "باہر نکلیں",
+  exitConfirm: "کوئز سے باہر نکلیں؟ آپ کی پیشرفت ضائع ہو جائے گی۔",
 
   newHighScore: "🎉 نیا بہترین اسکور!",
   challengeFriend: "دوست کو چیلنج کریں",
@@ -207,6 +211,8 @@ const ar: Dict = {
   verseLabel: "آية",
   revealedMeccan: "مكية",
   revealedMedinan: "مدنية",
+  exitQuiz: "خروج",
+  exitConfirm: "هل تريد الخروج من الاختبار؟ سيتم فقدان تقدمك.",
 
   newHighScore: "🎉 رقم قياسي جديد!",
   challengeFriend: "تحدَّ صديقاً",
