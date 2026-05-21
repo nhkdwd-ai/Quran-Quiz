@@ -239,9 +239,10 @@ async function buildContinueQuestion(s: Surah, pool: Surah[]): Promise<Question 
     const shuffled = [...distractorChoices, correctChoice].sort(() => Math.random() - 0.5);
 
     return {
-      // We still store the played ayah text for the post-answer translation
-      // lookup (it shows what the player heard, not what came next).
-      arabicText: "",
+      // Show the Arabic text of the ayah being recited so the player can
+      // read along while listening. The challenge is still to pick the
+      // NEXT ayah (correctChoiceId) from the 4 Arabic options below.
+      arabicText: audioAyah.text,
       // Display uses the REAL surah name; matching uses correctChoiceId below.
       correctSurahName: s.englishName,
       correctChoiceId: correctTag,
@@ -688,11 +689,8 @@ export default function Play() {
 
   const handleAudioEnded = () => {
     setAudioPlaying(false);
-    // If the player has already answered, auto-advance to the next question
-    // after a 1-second pause so they can register the result.
-    if (selected) {
-      window.setTimeout(() => { advance(); }, 1000);
-    }
+    // No auto-advance — the player presses "Next" themselves so they can
+    // take their time reading the revealed answer and translation.
   };
 
   const handleRestart = () => {
@@ -911,25 +909,16 @@ export default function Play() {
                     : <Volume2 className={`w-3.5 h-3.5 ${audioPlaying ? "animate-pulse" : ""}`} />}
                 </button>
               </div>
-              {current.isContinueMode ? (
-                // Hafiz Mode: no Arabic text shown — the player listens to
-                // the audio and must pick the next ayah from the options.
-                <div className="flex flex-col items-center justify-center gap-2 py-8">
-                  <Volume2 className="w-12 h-12 text-primary/60" />
-                  <p className="text-sm text-muted-foreground text-center max-w-xs">
-                    {t("continueListenHint")}
-                  </p>
-                </div>
-              ) : (
-                <p
-                  dir="rtl"
-                  lang="ar"
-                  style={{ fontSize: "3rem" }}
-                  className="leading-[1.9] text-foreground text-center font-arabic"
-                >
-                  {current.arabicText}
-                </p>
-              )}
+              {/* In Hafiz Mode this shows the ayah currently being recited;
+                  the challenge is still to pick the NEXT ayah below. */}
+              <p
+                dir="rtl"
+                lang="ar"
+                style={{ fontSize: current.isContinueMode ? "2.25rem" : "3rem" }}
+                className="leading-[1.9] text-foreground text-center font-arabic"
+              >
+                {current.arabicText}
+              </p>
               {current.reciterName && (
                 <p className="text-xs text-muted-foreground text-center mt-4">
                   {t("recitedBy")} <span className="text-foreground font-medium">{current.reciterName}</span>
