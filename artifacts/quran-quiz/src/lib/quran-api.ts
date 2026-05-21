@@ -147,7 +147,7 @@ let surahsCache: Surah[] | null = null;
 
 export async function getSurahs(): Promise<Surah[]> {
   if (surahsCache) return surahsCache;
-  const res = await fetch("/api/audio/proxy?url=" + encodeURIComponent("https://api.alquran.cloud/v1/surah"));
+  const res = await fetch(proxiedAlquranUrl("/v1/surah"));
   if (!res.ok) throw new Error(`Failed to fetch surahs: ${res.status}`);
   const data = await res.json();
   surahsCache = data.data;
@@ -159,8 +159,30 @@ export async function getSurahs(): Promise<Surah[]> {
  * go through our same-origin /api/audio/proxy (which already whitelists
  * api.alquran.cloud and streams the response body unchanged).
  */
+// Per-load cache-buster: ensures clients that previously cached a broken
+// proxy response (pre-fix) re-fetch on first navigation, and that all
+// proxied JSON metadata is bypass-cached normally afterward.
+const PROXY_CACHE_BUSTER = Date.now().toString(36);
 function proxiedAlquranUrl(path: string): string {
-  return `/api/audio/proxy?url=${encodeURIComponent(`https://api.alquran.cloud${path}`)}`;
+  return `/api/audio/proxy?url=${encodeURIComponent(`https://api.alquran.cloud${path}`)}&_=${PROXY_CACHE_BUSTER}`;
+}
+
+/** alquran.cloud occasionally returns 502 under load. Retry transient
+ *  failures once or twice with a short backoff so a single hiccup doesn't
+ *  poison the whole quiz generation. */
+async function fetchProxiedWithRetry(path: string, attempts = 3): Promise<Response> {
+  let lastErr: unknown;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetch(proxiedAlquranUrl(path));
+      if (res.ok) return res;
+      lastErr = new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      lastErr = err;
+    }
+    if (i < attempts - 1) await new Promise(r => setTimeout(r, 200 * (i + 1)));
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("Fetch failed");
 }
 
 export async function getRandomAyahAudio(
@@ -168,8 +190,7 @@ export async function getRandomAyahAudio(
   ayahNumber: number,
   edition: string
 ): Promise<AyahResponse> {
-  const res = await fetch(proxiedAlquranUrl(`/v1/ayah/${surahNumber}:${ayahNumber}/${edition}`));
-  if (!res.ok) throw new Error(`Failed to fetch ayah audio: ${res.status}`);
+  const res = await fetchProxiedWithRetry(`/v1/ayah/${surahNumber}:${ayahNumber}/${edition}`);
   const data = await res.json();
   if (data.code !== 200 || !data.data?.audio) {
     throw new Error("No audio in response");
@@ -178,8 +199,7 @@ export async function getRandomAyahAudio(
 }
 
 export async function getAyahText(surahNumber: number, ayahNumber: number): Promise<AyahResponse> {
-  const res = await fetch(proxiedAlquranUrl(`/v1/ayah/${surahNumber}:${ayahNumber}/quran-uthmani`));
-  if (!res.ok) throw new Error(`Failed to fetch ayah text: ${res.status}`);
+  const res = await fetchProxiedWithRetry(`/v1/ayah/${surahNumber}:${ayahNumber}/quran-uthmani`);
   const data = await res.json();
   if (data.code !== 200) throw new Error("Bad response from text API");
   return data.data;

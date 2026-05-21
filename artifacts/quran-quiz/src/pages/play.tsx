@@ -31,6 +31,13 @@ type Question = {
   choices: Choice[]; // 4 surah names + numbers, shuffled, one matches correctSurahNumber
   audioUrl: string;
   reciterName: string;
+  /** The `choice.englishName` of the correct answer. Used for matching when
+   *  the user picks an option. In Hafiz / Continue mode this is an internal
+   *  tag (`continue:S:N`) so each Arabic ayah option is uniquely keyed even
+   *  if two distractors happen to come from the same surah; in other modes
+   *  it's the real English surah name. Display always uses `correctSurahName`
+   *  / `correctSurahArabicName` instead. */
+  correctChoiceId: string;
   /** Hafiz Mode flag — when true, choices render Arabic ayah text and the
    *  player must pick which ayah immediately follows the one they heard. */
   isContinueMode?: boolean;
@@ -195,7 +202,7 @@ async function buildContinueQuestion(s: Surah, pool: Surah[]): Promise<Question 
   const ayahN = getRandomInt(minN, s.numberOfAyahs - 1);
   const reciter = pickRandomReciter();
 
-  // Over-pick distractor surahs (6 instead of 3) so that transient API
+  // Over-pick distractor surahs (5 instead of 3) so that transient API
   // failures on individual ayah fetches don't wipe out the whole question.
   // We just need 3 to succeed.
   const distractorPool = getRandomItems(pool.filter(p => p.number !== s.number), 6);
@@ -235,7 +242,9 @@ async function buildContinueQuestion(s: Surah, pool: Surah[]): Promise<Question 
       // We still store the played ayah text for the post-answer translation
       // lookup (it shows what the player heard, not what came next).
       arabicText: "",
-      correctSurahName: correctTag,
+      // Display uses the REAL surah name; matching uses correctChoiceId below.
+      correctSurahName: s.englishName,
+      correctChoiceId: correctTag,
       correctSurahNumber: s.number,
       correctSurahArabicName: s.name,
       ayahNumberInSurah: ayahN,
@@ -273,8 +282,17 @@ async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]
     // fail to build (rare distractor-fetch failures, very short surahs, etc).
     const extras = getRandomItems(pool.filter(p => !picked.includes(p)), TOTAL_QUESTIONS);
     const allSurahs = [...picked, ...extras];
-    const results = await Promise.all(allSurahs.map(s => buildContinueQuestion(s, pool)));
-    const valid = results.filter((q): q is Question => q !== null);
+
+    // alquran.cloud 502s under burst load if we fire all ~80 fetches at
+    // once. Build questions in small concurrent batches of 3, and stop as
+    // soon as we have enough valid questions for a full quiz.
+    const valid: Question[] = [];
+    const BATCH = 3;
+    for (let i = 0; i < allSurahs.length && valid.length < TOTAL_QUESTIONS; i += BATCH) {
+      const batch = allSurahs.slice(i, i + BATCH);
+      const built = await Promise.all(batch.map(s => buildContinueQuestion(s, pool)));
+      for (const q of built) if (q) valid.push(q);
+    }
     if (valid.length < 5) throw new Error("Not enough ayahs loaded");
     return valid.slice(0, TOTAL_QUESTIONS);
   }
@@ -297,6 +315,7 @@ async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]
         return {
           arabicText: textAyah.text,
           correctSurahName: s.englishName,
+          correctChoiceId: s.englishName,
           correctSurahNumber: s.number,
           correctSurahArabicName: s.name,
           ayahNumberInSurah: ayahNum,
@@ -320,6 +339,7 @@ async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]
 function buildFallbackQuestions(): Question[] {
   return FALLBACK_QUESTIONS.map(q => ({
     ...q,
+    correctChoiceId: q.correctSurahName,
     choices: buildChoices(
       { englishName: q.correctSurahName, surahNumber: q.correctSurahNumber },
       FALLBACK_POOL,
@@ -381,8 +401,9 @@ export default function Play() {
         setQuestions(qs);
         setPhase("playing");
       })
-      .catch(() => {
+      .catch((err) => {
         if (cancelled) return;
+        console.error("[QuranQuiz] buildQuestionsFromApi failed:", err);
         setQuestions(buildFallbackQuestions());
         setUsedFallback(true);
         setPhase("playing");
@@ -594,7 +615,7 @@ export default function Play() {
   const handleChoice = (choice: string) => {
     if (selected) return; // lock after first click
     setSelected(choice);
-    const isCorrect = choice === current.correctSurahName;
+    const isCorrect = choice === current.correctChoiceId;
     if (isCorrect) {
       // Half-point penalty if the player asked for a translation hint
       // BEFORE answering. Wrong answers get 0 either way.
@@ -965,7 +986,7 @@ export default function Play() {
                 text has enough width to wrap nicely. */}
             <div className={current.isContinueMode ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 sm:grid-cols-2 gap-3"}>
               {current.choices.map((choice) => {
-                const isCorrect = choice.englishName === current.correctSurahName;
+                const isCorrect = choice.englishName === current.correctChoiceId;
                 const isSelected = selected === choice.englishName;
                 const revealed = selected !== null;
                 const displayName = getSurahDisplayName(choice.surahNumber, choice.englishName, lang);
