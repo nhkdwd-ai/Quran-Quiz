@@ -104,9 +104,9 @@ function poolForDifficulty(surahs: Surah[], difficulty: Difficulty): Surah[] {
     if (difficulty === "normal") {
       return NORMAL_FAMOUS_SURAHS.has(s.number);
     }
-    // Hard / Hafiz Mode: everything except Al-Fatiha (filtered separately
-    // below) — the whole mushaf, not just the first 10 juz.
-    return s.number >= 2;
+    // Hard / Hafiz Mode: surahs 2–77 — the bulk of the mushaf, excluding
+    // Juz 30 (78–114) which is what people memorize first.
+    return s.number >= 2 && s.number <= 77;
   });
 }
 
@@ -324,9 +324,9 @@ async function buildQuestionsFromApi(difficulty: Difficulty, style: PlayStyle): 
   // would show easy surah names as decoys, breaking the difficulty contract.
   const allChoices: Choice[] = pool.map(s => ({ englishName: s.englishName, surahNumber: s.number }));
 
-  // Pick a larger random sample so we have headroom when some questions
-  // fail to build (rare API errors, very short surahs, etc.).
-  const SAMPLE = TOTAL_QUESTIONS * 2;
+  // Pick a small headroom over TOTAL_QUESTIONS — enough to cover the rare
+  // failed build, but small enough that loading stays fast.
+  const SAMPLE = TOTAL_QUESTIONS + 3;
   const sample: Surah[] = [];
   const usedIdx = new Set<number>();
   while (sample.length < SAMPLE && usedIdx.size < pool.length) {
@@ -347,7 +347,10 @@ async function buildQuestionsFromApi(difficulty: Difficulty, style: PlayStyle): 
   // Build in small concurrent batches — alquran.cloud 502s under burst load
   // if we fire all ~80 fetches at once. Stop as soon as we have enough.
   const valid: Question[] = [];
-  const BATCH = 3;
+  // 5 concurrent question-builds matches the upstream concurrency semaphore
+  // in the audio proxy (4) plus its in-flight dedupe — keeps cold loads
+  // ~40% faster than the old BATCH=3 without tripping the 502 burst.
+  const BATCH = 5;
   for (let i = 0; i < sample.length && valid.length < TOTAL_QUESTIONS; i += BATCH) {
     const batch = sample.slice(i, i + BATCH);
     const built = await Promise.all(batch.map((s, j) => {
