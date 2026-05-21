@@ -147,11 +147,20 @@ let surahsCache: Surah[] | null = null;
 
 export async function getSurahs(): Promise<Surah[]> {
   if (surahsCache) return surahsCache;
-  const res = await fetch("https://api.alquran.cloud/v1/surah");
+  const res = await fetch("/api/audio/proxy?url=" + encodeURIComponent("https://api.alquran.cloud/v1/surah"));
   if (!res.ok) throw new Error(`Failed to fetch surahs: ${res.status}`);
   const data = await res.json();
   surahsCache = data.data;
   return surahsCache!;
+}
+
+/**
+ * alquran.cloud doesn't send CORS headers, so all browser calls to it must
+ * go through our same-origin /api/audio/proxy (which already whitelists
+ * api.alquran.cloud and streams the response body unchanged).
+ */
+function proxiedAlquranUrl(path: string): string {
+  return `/api/audio/proxy?url=${encodeURIComponent(`https://api.alquran.cloud${path}`)}`;
 }
 
 export async function getRandomAyahAudio(
@@ -159,8 +168,7 @@ export async function getRandomAyahAudio(
   ayahNumber: number,
   edition: string
 ): Promise<AyahResponse> {
-  const url = `https://api.alquran.cloud/v1/ayah/${surahNumber}:${ayahNumber}/${edition}`;
-  const res = await fetch(url);
+  const res = await fetch(proxiedAlquranUrl(`/v1/ayah/${surahNumber}:${ayahNumber}/${edition}`));
   if (!res.ok) throw new Error(`Failed to fetch ayah audio: ${res.status}`);
   const data = await res.json();
   if (data.code !== 200 || !data.data?.audio) {
@@ -170,8 +178,7 @@ export async function getRandomAyahAudio(
 }
 
 export async function getAyahText(surahNumber: number, ayahNumber: number): Promise<AyahResponse> {
-  const url = `https://api.alquran.cloud/v1/ayah/${surahNumber}:${ayahNumber}/quran-uthmani`;
-  const res = await fetch(url);
+  const res = await fetch(proxiedAlquranUrl(`/v1/ayah/${surahNumber}:${ayahNumber}/quran-uthmani`));
   if (!res.ok) throw new Error(`Failed to fetch ayah text: ${res.status}`);
   const data = await res.json();
   if (data.code !== 200) throw new Error("Bad response from text API");
@@ -315,8 +322,8 @@ export interface AyahDetails {
 export async function getAyahDetails(surahNum: number, ayahNum: number): Promise<AyahDetails | null> {
   try {
     const [aRes, tRes] = await Promise.all([
-      fetch(`https://api.alquran.cloud/v1/ayah/${surahNum}:${ayahNum}/quran-uthmani`),
-      fetch(`https://api.alquran.cloud/v1/ayah/${surahNum}:${ayahNum}/en.sahih`),
+      fetch(proxiedAlquranUrl(`/v1/ayah/${surahNum}:${ayahNum}/quran-uthmani`)),
+      fetch(proxiedAlquranUrl(`/v1/ayah/${surahNum}:${ayahNum}/en.sahih`)),
     ]);
     const [aData, tData] = await Promise.all([aRes.json(), tRes.json()]);
     if (aData.code !== 200 || tData.code !== 200) return null;
@@ -340,8 +347,7 @@ export function getSimilarReciters(reciterId: string) {
 /** Fetch the Sahih International English translation for a specific ayah */
 export async function getAyahTranslation(surahNumber: number, ayahInSurah: number): Promise<string | null> {
   try {
-    const url = `https://api.alquran.cloud/v1/ayah/${surahNumber}:${ayahInSurah}/en.sahih`;
-    const res = await fetch(url);
+    const res = await fetch(proxiedAlquranUrl(`/v1/ayah/${surahNumber}:${ayahInSurah}/en.sahih`));
     if (!res.ok) return null;
     const data = await res.json();
     if (data.code !== 200) return null;
