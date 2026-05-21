@@ -78,6 +78,8 @@ const en: Dict = {
   exitQuiz: "Exit",
   exitConfirm: "Exit the quiz? Your progress will be lost.",
   hintCost: "(−½ pt)",
+  continuePrompt: "Which ayah comes next?",
+  continueListenHint: "Listen carefully — then pick the ayah that comes next.",
 
   // End screen
   newHighScore: "🎉 New High Score!",
@@ -148,6 +150,8 @@ const ur: Dict = {
   exitQuiz: "باہر نکلیں",
   exitConfirm: "کوئز سے باہر نکلیں؟ آپ کی پیشرفت ضائع ہو جائے گی۔",
   hintCost: "(−½ پوائنٹ)",
+  continuePrompt: "اگلی آیت کون سی ہے؟",
+  continueListenHint: "غور سے سنیں — پھر اگلی آیت کا انتخاب کریں۔",
 
   newHighScore: "🎉 نیا بہترین اسکور!",
   challengeFriend: "دوست کو چیلنج کریں",
@@ -216,6 +220,8 @@ const ar: Dict = {
   exitQuiz: "خروج",
   exitConfirm: "هل تريد الخروج من الاختبار؟ سيتم فقدان تقدمك.",
   hintCost: "(−½ نقطة)",
+  continuePrompt: "ما هي الآية التالية؟",
+  continueListenHint: "استمع جيدًا — ثم اختر الآية التي تأتي بعدها.",
 
   newHighScore: "🎉 رقم قياسي جديد!",
   challengeFriend: "تحدَّ صديقاً",

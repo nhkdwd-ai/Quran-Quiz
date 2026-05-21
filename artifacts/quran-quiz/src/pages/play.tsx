@@ -9,7 +9,16 @@ import { playCorrectSound, playIncorrectSound } from "@/lib/sfx";
 
 type Difficulty = "easy" | "normal" | "hard";
 
-type Choice = { englishName: string; surahNumber: number };
+/** A multiple-choice option.
+ *  - Surah-guessing modes: `englishName` is the surah name shown on the button.
+ *  - Continue-the-Ayah (Hafiz) mode: `englishName` is a unique tag like
+ *    `continue:${surah}:${ayah}` used only for matching, and `arabicText`
+ *    holds the Arabic ayah text that's actually rendered on the button. */
+type Choice = {
+  englishName: string;
+  surahNumber: number;
+  arabicText?: string;
+};
 
 type Question = {
   arabicText: string;
@@ -22,6 +31,9 @@ type Question = {
   choices: Choice[]; // 4 surah names + numbers, shuffled, one matches correctSurahNumber
   audioUrl: string;
   reciterName: string;
+  /** Hafiz Mode flag — when true, choices render Arabic ayah text and the
+   *  player must pick which ayah immediately follows the one they heard. */
+  isContinueMode?: boolean;
 };
 
 const TOTAL_QUESTIONS = 10;
@@ -160,14 +172,78 @@ function buildChoices(correct: Choice, distractorPool: Choice[]): Choice[] {
   return all.sort(() => Math.random() - 0.5);
 }
 
+/** Pick a "middle" ayah from a surah for use as a distractor in Continue
+ *  mode — never ayah 1 (too recognizable as a surah opening) and never the
+ *  final ayah (which often has a distinctive closing cadence). */
+function pickMiddleAyah(numberOfAyahs: number): number {
+  if (numberOfAyahs <= 3) return 2;
+  const start = 2;
+  const end = numberOfAyahs - 1;
+  return getRandomInt(start, end);
+}
+
+/** Build a single Hafiz Mode question: play ayah N of some surah, and have
+ *  the player pick which Arabic text is ayah N+1 — distractors are middle
+ *  ayahs from three other surahs, so no option is obviously a surah opening
+ *  or closing. */
+async function buildContinueQuestion(s: Surah, pool: Surah[]): Promise<Question | null> {
+  // Need at least one ayah AFTER the played one, so N can be at most
+  // numberOfAyahs-1. Skip very short surahs (shouldn't happen in the first
+  // 10 juz, but defensive).
+  if (s.numberOfAyahs < 2) return null;
+  const minN = Math.min(3, s.numberOfAyahs - 1);
+  const ayahN = getRandomInt(minN, s.numberOfAyahs - 1);
+  const reciter = pickRandomReciter();
+
+  // Pick three distractor surahs (different from the correct one) and a
+  // middle ayah from each. Done in parallel for speed.
+  const distractorSurahs = getRandomItems(pool.filter(p => p.number !== s.number), 3);
+  if (distractorSurahs.length < 3) return null;
+
+  try {
+    const [audioAyah, nextAyahText, ...distractorTexts] = await Promise.all([
+      getRandomAyahAudio(s.number, ayahN, reciter.id),
+      getAyahText(s.number, ayahN + 1),
+      ...distractorSurahs.map((d) => getAyahText(d.number, pickMiddleAyah(d.numberOfAyahs))),
+    ]);
+
+    const correctTag = `continue:${s.number}:${ayahN + 1}`;
+    const correctChoice: Choice = {
+      englishName: correctTag,
+      surahNumber: s.number,
+      arabicText: nextAyahText.text,
+    };
+    const distractorChoices: Choice[] = distractorSurahs.map((d, i) => ({
+      englishName: `continue:${d.number}:distractor-${i}`,
+      surahNumber: d.number,
+      arabicText: distractorTexts[i].text,
+    }));
+    const shuffled = [...distractorChoices, correctChoice].sort(() => Math.random() - 0.5);
+
+    return {
+      // We still store the played ayah text for the post-answer translation
+      // lookup (it shows what the player heard, not what came next).
+      arabicText: "",
+      correctSurahName: correctTag,
+      correctSurahNumber: s.number,
+      correctSurahArabicName: s.name,
+      ayahNumberInSurah: ayahN,
+      totalAyahsInSurah: s.numberOfAyahs,
+      revelationType: s.revelationType,
+      choices: shuffled,
+      audioUrl: proxiedAudioUrl(audioAyah.audio),
+      reciterName: reciter.name,
+      isContinueMode: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]> {
   const surahs = await getSurahs();
   // Exclude Al-Fatiha (surah 1) — too well-known to be a fair quiz item.
   const pool = poolForDifficulty(surahs, difficulty).filter(s => s.number !== 1);
-  // Distractors come from the SAME difficulty pool — otherwise Hard mode
-  // (Juz 1–10) would show Juz 30 surah names as decoys, making the answer
-  // obvious and breaking the difficulty contract.
-  const allChoices: Choice[] = pool.map(s => ({ englishName: s.englishName, surahNumber: s.number }));
 
   // Pick TOTAL_QUESTIONS random distinct surahs from the pool
   const picked: Surah[] = [];
@@ -178,6 +254,20 @@ async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]
     usedIdx.add(i);
     picked.push(pool[i]);
   }
+
+  // Hafiz Mode = "Continue the Ayah": play an ayah, player picks the next
+  // ayah from a list of 4 Arabic options.
+  if (difficulty === "hard") {
+    const results = await Promise.all(picked.map(s => buildContinueQuestion(s, pool)));
+    const valid = results.filter((q): q is Question => q !== null);
+    if (valid.length < 5) throw new Error("Not enough ayahs loaded");
+    return valid.slice(0, TOTAL_QUESTIONS);
+  }
+
+  // Distractors come from the SAME difficulty pool — otherwise Hard mode
+  // (Juz 1–10) would show Juz 30 surah names as decoys, making the answer
+  // obvious and breaking the difficulty contract.
+  const allChoices: Choice[] = pool.map(s => ({ englishName: s.englishName, surahNumber: s.number }));
 
   const results = await Promise.all(
     picked.map(async (s) => {
@@ -785,14 +875,25 @@ export default function Play() {
                     : <Volume2 className={`w-3.5 h-3.5 ${audioPlaying ? "animate-pulse" : ""}`} />}
                 </button>
               </div>
-              <p
-                dir="rtl"
-                lang="ar"
-                style={{ fontSize: "3rem" }}
-                className="leading-[1.9] text-foreground text-center font-arabic"
-              >
-                {current.arabicText}
-              </p>
+              {current.isContinueMode ? (
+                // Hafiz Mode: no Arabic text shown — the player listens to
+                // the audio and must pick the next ayah from the options.
+                <div className="flex flex-col items-center justify-center gap-2 py-8">
+                  <Volume2 className="w-12 h-12 text-primary/60" />
+                  <p className="text-sm text-muted-foreground text-center max-w-xs">
+                    {t("continueListenHint")}
+                  </p>
+                </div>
+              ) : (
+                <p
+                  dir="rtl"
+                  lang="ar"
+                  style={{ fontSize: "3rem" }}
+                  className="leading-[1.9] text-foreground text-center font-arabic"
+                >
+                  {current.arabicText}
+                </p>
+              )}
               {current.reciterName && (
                 <p className="text-xs text-muted-foreground text-center mt-4">
                   {t("recitedBy")} <span className="text-foreground font-medium">{current.reciterName}</span>
@@ -801,7 +902,7 @@ export default function Play() {
 
               {/* Show-Hint button + revealed translation */}
               <div className="mt-5 flex flex-col items-center gap-2">
-                {!hintText && !hintLoading && !hintError && !selected && (
+                {!hintText && !hintLoading && !hintError && !selected && !current.isContinueMode && (
                   <button
                     onClick={handleShowHint}
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-medium border border-border text-muted-foreground hover:text-primary hover:border-primary/50 transition-colors"
@@ -837,8 +938,17 @@ export default function Play() {
               </div>
             </div>
 
-            {/* Choices — taller for mobile touch targets */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Hafiz Mode prompt — tells the player what they're picking */}
+            {current.isContinueMode && (
+              <p className="text-center text-sm text-muted-foreground mb-3">
+                {t("continuePrompt")}
+              </p>
+            )}
+
+            {/* Choices — taller for mobile touch targets.
+                In Hafiz Mode, choices stack one-per-row so the Arabic ayah
+                text has enough width to wrap nicely. */}
+            <div className={current.isContinueMode ? "grid grid-cols-1 gap-3" : "grid grid-cols-1 sm:grid-cols-2 gap-3"}>
               {current.choices.map((choice) => {
                 const isCorrect = choice.englishName === current.correctSurahName;
                 const isSelected = selected === choice.englishName;
@@ -864,11 +974,21 @@ export default function Play() {
                     key={choice.englishName}
                     onClick={() => handleChoice(choice.englishName)}
                     disabled={revealed}
-                    className={`w-full min-h-[60px] px-5 py-5 rounded-xl border-2 font-semibold text-base sm:text-lg flex items-center justify-between gap-3 transition-all active:scale-[0.98] disabled:cursor-not-allowed ${style}`}
+                    className={`w-full min-h-[60px] px-5 py-5 rounded-xl border-2 font-semibold flex items-center justify-between gap-3 transition-all active:scale-[0.98] disabled:cursor-not-allowed ${style}`}
                   >
-                    <span className={`text-left ${lang !== "en" ? "font-arabic text-xl" : ""}`}>
-                      {displayName}
-                    </span>
+                    {current.isContinueMode && choice.arabicText ? (
+                      <span
+                        dir="rtl"
+                        lang="ar"
+                        className="font-arabic text-xl sm:text-2xl text-right leading-loose flex-1"
+                      >
+                        {choice.arabicText}
+                      </span>
+                    ) : (
+                      <span className={`text-left text-base sm:text-lg ${lang !== "en" ? "font-arabic text-xl" : ""}`}>
+                        {displayName}
+                      </span>
+                    )}
                     {icon}
                   </button>
                 );
@@ -896,7 +1016,7 @@ export default function Play() {
                       <BookOpen className="w-5 h-5 text-primary shrink-0" />
                       <div className="min-w-0">
                         <p className="text-base sm:text-lg font-bold text-foreground truncate">
-                          {current.correctSurahName}
+                          {getSurahDisplayName(current.correctSurahNumber, current.correctSurahName, lang)}
                         </p>
                         <p className="text-xs text-muted-foreground">
                           {t("surahLabel")} {current.correctSurahNumber} · {t("verseLabel")} {current.ayahNumberInSurah} {t("of")} {current.totalAyahsInSurah}
