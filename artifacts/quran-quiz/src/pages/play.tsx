@@ -8,6 +8,11 @@ import { useT, useLang } from "@/lib/i18n";
 import { playCorrectSound, playIncorrectSound } from "@/lib/sfx";
 
 type Difficulty = "easy" | "normal" | "hard";
+/** Gameplay style — picked per difficulty on the home screen:
+ *  - "surah": classic "name the surah" rounds
+ *  - "next":  "Continue the Ayah" rounds (player picks ayah N+1 in Arabic)
+ *  - "mix":   half surah-guessing, half next-ayah, shuffled */
+type PlayStyle = "surah" | "next" | "mix";
 
 /** A multiple-choice option.
  *  - Surah-guessing modes: `englishName` is the surah name shown on the button.
@@ -87,24 +92,25 @@ const NORMAL_FAMOUS_SURAHS = new Set<number>([
 ]);
 
 /** Filter which surahs can be selected based on difficulty.
- *  - easy:   Juz 30 only (surahs 78–114) — matches the home-screen label
- *  - normal: curated famous surahs from juz 1–28 (Yasin, Al-Mulk, Yusuf, etc.)
- *  - hard (Hafiz Mode): first 10 juz (long, heavy surahs) */
+ *  - easy:   Juz 29 + Juz 30 (surahs 67–114)
+ *  - normal: curated commonly-recited surahs (Yasin, Kahf, Mulk, etc.)
+ *  - hard (Hafiz Mode): the WHOLE Quran (surahs 2–114) — for real huffaz */
 function poolForDifficulty(surahs: Surah[], difficulty: Difficulty): Surah[] {
   return surahs.filter(s => {
     if (difficulty === "easy") {
-      // Juz 30 starts at An-Naba (78) and runs to An-Nas (114).
-      return s.number >= 78;
+      // Juz 29 starts at Al-Mulk (67); juz 30 runs through An-Nas (114).
+      return s.number >= 67;
     }
     if (difficulty === "normal") {
       return NORMAL_FAMOUS_SURAHS.has(s.number);
     }
-    const juz = SURAH_TO_JUZ[s.number] ?? 30;
-    return juz <= 10; // first 10 juz
+    // Hard / Hafiz Mode: everything except Al-Fatiha (filtered separately
+    // below) — the whole mushaf, not just the first 10 juz.
+    return s.number >= 2;
   });
 }
 
-/** Pick which ayah number to quote based on difficulty.
+/** Pick which ayah number to quote (for Surah-guessing mode) based on difficulty.
  *  Easy/Normal: early ayahs (more recognizable).
  *  Hafiz Mode: skip the first couple of ayahs — pull from deeper in the surah. */
 function pickAyahNumber(numberOfAyahs: number, difficulty: Difficulty): number {
@@ -115,6 +121,25 @@ function pickAyahNumber(numberOfAyahs: number, difficulty: Difficulty): number {
     return getRandomInt(start, end);
   }
   return getRandomInt(1, Math.min(numberOfAyahs, 7));
+}
+
+/** Pick which ayah to play in Continue-the-Ayah mode. Must leave at least
+ *  one ayah AFTER it (so we can ask "what comes next"). Depth scales with
+ *  difficulty so easy mode stays beginner-friendly even on short surahs. */
+function pickContinueAyah(numberOfAyahs: number, difficulty: Difficulty): number {
+  const last = numberOfAyahs - 1;
+  if (difficulty === "easy") {
+    // Anywhere up to the second-to-last ayah — short juz-30 surahs make
+    // this very approachable.
+    return getRandomInt(1, Math.max(1, last));
+  }
+  if (difficulty === "normal") {
+    const start = Math.min(2, last);
+    return getRandomInt(start, Math.max(start, last));
+  }
+  // Hafiz: pull from deeper in the surah.
+  const start = Math.min(3, last);
+  return getRandomInt(start, Math.max(start, last));
 }
 
 /** Build an everyayah.com CDN url so fallback audio works even if the main API is down */
@@ -193,13 +218,10 @@ function pickMiddleAyah(numberOfAyahs: number): number {
  *  the player pick which Arabic text is ayah N+1 — distractors are middle
  *  ayahs from three other surahs, so no option is obviously a surah opening
  *  or closing. */
-async function buildContinueQuestion(s: Surah, pool: Surah[]): Promise<Question | null> {
-  // Need at least one ayah AFTER the played one, so N can be at most
-  // numberOfAyahs-1. Skip very short surahs (shouldn't happen in the first
-  // 10 juz, but defensive).
+async function buildContinueQuestion(s: Surah, pool: Surah[], difficulty: Difficulty): Promise<Question | null> {
+  // Need at least one ayah AFTER the played one. Skip 1-ayah surahs.
   if (s.numberOfAyahs < 2) return null;
-  const minN = Math.min(3, s.numberOfAyahs - 1);
-  const ayahN = getRandomInt(minN, s.numberOfAyahs - 1);
+  const ayahN = pickContinueAyah(s.numberOfAyahs, difficulty);
   const reciter = pickRandomReciter();
 
   // Over-pick distractor surahs (5 instead of 3) so that transient API
@@ -261,80 +283,85 @@ async function buildContinueQuestion(s: Surah, pool: Surah[]): Promise<Question 
   }
 }
 
-async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]> {
+/** Build a single classic "name the surah" question for the given surah. */
+async function buildSurahQuestion(
+  s: Surah,
+  difficulty: Difficulty,
+  allChoices: Choice[],
+): Promise<Question | null> {
+  const ayahNum = pickAyahNumber(s.numberOfAyahs, difficulty);
+  const reciter = pickRandomReciter();
+  try {
+    const [textAyah, audioAyah] = await Promise.all([
+      getAyahText(s.number, ayahNum),
+      getRandomAyahAudio(s.number, ayahNum, reciter.id),
+    ]);
+    const correct: Choice = { englishName: s.englishName, surahNumber: s.number };
+    return {
+      arabicText: textAyah.text,
+      correctSurahName: s.englishName,
+      correctChoiceId: s.englishName,
+      correctSurahNumber: s.number,
+      correctSurahArabicName: s.name,
+      ayahNumberInSurah: ayahNum,
+      totalAyahsInSurah: s.numberOfAyahs,
+      revelationType: s.revelationType,
+      choices: buildChoices(correct, allChoices),
+      audioUrl: proxiedAudioUrl(audioAyah.audio),
+      reciterName: reciter.name,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function buildQuestionsFromApi(difficulty: Difficulty, style: PlayStyle): Promise<Question[]> {
   const surahs = await getSurahs();
   // Exclude Al-Fatiha (surah 1) — too well-known to be a fair quiz item.
   const pool = poolForDifficulty(surahs, difficulty).filter(s => s.number !== 1);
 
-  // Pick TOTAL_QUESTIONS random distinct surahs from the pool
-  const picked: Surah[] = [];
+  // Distractors come from the SAME difficulty pool — otherwise hard mode
+  // would show easy surah names as decoys, breaking the difficulty contract.
+  const allChoices: Choice[] = pool.map(s => ({ englishName: s.englishName, surahNumber: s.number }));
+
+  // Pick a larger random sample so we have headroom when some questions
+  // fail to build (rare API errors, very short surahs, etc.).
+  const SAMPLE = TOTAL_QUESTIONS * 2;
+  const sample: Surah[] = [];
   const usedIdx = new Set<number>();
-  while (picked.length < TOTAL_QUESTIONS && usedIdx.size < pool.length) {
+  while (sample.length < SAMPLE && usedIdx.size < pool.length) {
     const i = getRandomInt(0, pool.length - 1);
     if (usedIdx.has(i)) continue;
     usedIdx.add(i);
-    picked.push(pool[i]);
+    sample.push(pool[i]);
   }
 
-  // Hafiz Mode = "Continue the Ayah": play an ayah, player picks the next
-  // ayah from a list of 4 Arabic options.
-  if (difficulty === "hard") {
-    // Over-pick surahs so we still get a full quiz even if some questions
-    // fail to build (rare distractor-fetch failures, very short surahs, etc).
-    const extras = getRandomItems(pool.filter(p => !picked.includes(p)), TOTAL_QUESTIONS);
-    const allSurahs = [...picked, ...extras];
+  // For "mix" mode, alternate styles across the sample so we end up with
+  // roughly half-and-half even if some questions fail to build.
+  const styleFor = (idx: number): "surah" | "next" => {
+    if (style === "surah") return "surah";
+    if (style === "next") return "next";
+    return idx % 2 === 0 ? "surah" : "next";
+  };
 
-    // alquran.cloud 502s under burst load if we fire all ~80 fetches at
-    // once. Build questions in small concurrent batches of 3, and stop as
-    // soon as we have enough valid questions for a full quiz.
-    const valid: Question[] = [];
-    const BATCH = 3;
-    for (let i = 0; i < allSurahs.length && valid.length < TOTAL_QUESTIONS; i += BATCH) {
-      const batch = allSurahs.slice(i, i + BATCH);
-      const built = await Promise.all(batch.map(s => buildContinueQuestion(s, pool)));
-      for (const q of built) if (q) valid.push(q);
-    }
-    if (valid.length < 5) throw new Error("Not enough ayahs loaded");
-    return valid.slice(0, TOTAL_QUESTIONS);
+  // Build in small concurrent batches — alquran.cloud 502s under burst load
+  // if we fire all ~80 fetches at once. Stop as soon as we have enough.
+  const valid: Question[] = [];
+  const BATCH = 3;
+  for (let i = 0; i < sample.length && valid.length < TOTAL_QUESTIONS; i += BATCH) {
+    const batch = sample.slice(i, i + BATCH);
+    const built = await Promise.all(batch.map((s, j) => {
+      const kind = styleFor(i + j);
+      return kind === "next"
+        ? buildContinueQuestion(s, pool, difficulty)
+        : buildSurahQuestion(s, difficulty, allChoices);
+    }));
+    for (const q of built) if (q) valid.push(q);
   }
 
-  // Distractors come from the SAME difficulty pool — otherwise Hard mode
-  // (Juz 1–10) would show Juz 30 surah names as decoys, making the answer
-  // obvious and breaking the difficulty contract.
-  const allChoices: Choice[] = pool.map(s => ({ englishName: s.englishName, surahNumber: s.number }));
-
-  const results = await Promise.all(
-    picked.map(async (s) => {
-      const ayahNum = pickAyahNumber(s.numberOfAyahs, difficulty);
-      const reciter = pickRandomReciter();
-      try {
-        const [textAyah, audioAyah] = await Promise.all([
-          getAyahText(s.number, ayahNum),
-          getRandomAyahAudio(s.number, ayahNum, reciter.id),
-        ]);
-        const correct: Choice = { englishName: s.englishName, surahNumber: s.number };
-        return {
-          arabicText: textAyah.text,
-          correctSurahName: s.englishName,
-          correctChoiceId: s.englishName,
-          correctSurahNumber: s.number,
-          correctSurahArabicName: s.name,
-          ayahNumberInSurah: ayahNum,
-          totalAyahsInSurah: s.numberOfAyahs,
-          revelationType: s.revelationType,
-          choices: buildChoices(correct, allChoices),
-          audioUrl: proxiedAudioUrl(audioAyah.audio),
-          reciterName: reciter.name,
-        } as Question;
-      } catch {
-        return null;
-      }
-    })
-  );
-
-  const valid = results.filter((q): q is Question => q !== null);
   if (valid.length < 5) throw new Error("Not enough ayahs loaded");
-  return valid.slice(0, TOTAL_QUESTIONS);
+  // Shuffle so "mix" doesn't always alternate in the same pattern.
+  return valid.slice(0, TOTAL_QUESTIONS).sort(() => Math.random() - 0.5);
 }
 
 function buildFallbackQuestions(): Question[] {
@@ -355,10 +382,21 @@ function parseDifficulty(search: string): Difficulty {
   return "normal";
 }
 
+function parseStyle(search: string, difficulty: Difficulty): PlayStyle {
+  const params = new URLSearchParams(search);
+  const v = params.get("style");
+  if (v === "surah" || v === "next" || v === "mix") return v;
+  // Back-compat: legacy /play?difficulty=hard URLs (with no style) default
+  // to "next" so the original Hafiz Mode behavior is preserved; other
+  // difficulties default to the classic surah-guessing game.
+  return difficulty === "hard" ? "next" : "surah";
+}
+
 export default function Play() {
   const [, setLocation] = useLocation();
   const search = useSearch();
   const difficulty = parseDifficulty(search);
+  const playStyle = parseStyle(search, difficulty);
   const t = useT();
   const lang = useLang();
 
@@ -396,7 +434,7 @@ export default function Play() {
 
   useEffect(() => {
     let cancelled = false;
-    buildQuestionsFromApi(difficulty)
+    buildQuestionsFromApi(difficulty, playStyle)
       .then(qs => {
         if (cancelled) return;
         setQuestions(qs);
@@ -410,7 +448,7 @@ export default function Play() {
         setPhase("playing");
       });
     return () => { cancelled = true; };
-  }, [difficulty]);
+  }, [difficulty, playStyle]);
 
   const submitScore = async () => {
     const name = playerName.trim().slice(0, 20);
@@ -700,7 +738,7 @@ export default function Play() {
     setCurrentIdx(0);
     setSelected(null);
     setHintUsedThisQuestion(false);
-    buildQuestionsFromApi(difficulty)
+    buildQuestionsFromApi(difficulty, playStyle)
       .then(qs => { setQuestions(qs); setPhase("playing"); })
       .catch(() => {
         setQuestions(buildFallbackQuestions());
