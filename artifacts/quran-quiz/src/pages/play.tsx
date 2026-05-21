@@ -195,17 +195,28 @@ async function buildContinueQuestion(s: Surah, pool: Surah[]): Promise<Question 
   const ayahN = getRandomInt(minN, s.numberOfAyahs - 1);
   const reciter = pickRandomReciter();
 
-  // Pick three distractor surahs (different from the correct one) and a
-  // middle ayah from each. Done in parallel for speed.
-  const distractorSurahs = getRandomItems(pool.filter(p => p.number !== s.number), 3);
-  if (distractorSurahs.length < 3) return null;
+  // Over-pick distractor surahs (6 instead of 3) so that transient API
+  // failures on individual ayah fetches don't wipe out the whole question.
+  // We just need 3 to succeed.
+  const distractorPool = getRandomItems(pool.filter(p => p.number !== s.number), 6);
+  if (distractorPool.length < 3) return null;
 
   try {
-    const [audioAyah, nextAyahText, ...distractorTexts] = await Promise.all([
+    // Correct half is required — if either the audio or next-ayah text
+    // fails, this question can't be built. Distractors are resilient.
+    const [audioAyah, nextAyahText] = await Promise.all([
       getRandomAyahAudio(s.number, ayahN, reciter.id),
       getAyahText(s.number, ayahN + 1),
-      ...distractorSurahs.map((d) => getAyahText(d.number, pickMiddleAyah(d.numberOfAyahs))),
     ]);
+
+    // Fire all distractor fetches in parallel; keep the first 3 that succeed.
+    const distractorResults = await Promise.allSettled(
+      distractorPool.map((d) => getAyahText(d.number, pickMiddleAyah(d.numberOfAyahs)).then(t => ({ d, text: t.text })))
+    );
+    const succeeded = distractorResults
+      .filter((r): r is PromiseFulfilledResult<{ d: Surah; text: string }> => r.status === "fulfilled")
+      .slice(0, 3);
+    if (succeeded.length < 3) return null;
 
     const correctTag = `continue:${s.number}:${ayahN + 1}`;
     const correctChoice: Choice = {
@@ -213,10 +224,10 @@ async function buildContinueQuestion(s: Surah, pool: Surah[]): Promise<Question 
       surahNumber: s.number,
       arabicText: nextAyahText.text,
     };
-    const distractorChoices: Choice[] = distractorSurahs.map((d, i) => ({
-      englishName: `continue:${d.number}:distractor-${i}`,
-      surahNumber: d.number,
-      arabicText: distractorTexts[i].text,
+    const distractorChoices: Choice[] = succeeded.map(({ value }, i) => ({
+      englishName: `continue:${value.d.number}:distractor-${i}`,
+      surahNumber: value.d.number,
+      arabicText: value.text,
     }));
     const shuffled = [...distractorChoices, correctChoice].sort(() => Math.random() - 0.5);
 
@@ -258,7 +269,11 @@ async function buildQuestionsFromApi(difficulty: Difficulty): Promise<Question[]
   // Hafiz Mode = "Continue the Ayah": play an ayah, player picks the next
   // ayah from a list of 4 Arabic options.
   if (difficulty === "hard") {
-    const results = await Promise.all(picked.map(s => buildContinueQuestion(s, pool)));
+    // Over-pick surahs so we still get a full quiz even if some questions
+    // fail to build (rare distractor-fetch failures, very short surahs, etc).
+    const extras = getRandomItems(pool.filter(p => !picked.includes(p)), TOTAL_QUESTIONS);
+    const allSurahs = [...picked, ...extras];
+    const results = await Promise.all(allSurahs.map(s => buildContinueQuestion(s, pool)));
     const valid = results.filter((q): q is Question => q !== null);
     if (valid.length < 5) throw new Error("Not enough ayahs loaded");
     return valid.slice(0, TOTAL_QUESTIONS);
